@@ -245,14 +245,14 @@ void App::resizeLauncher(RECT bounds) {
     toolFinal=bounds;
     const int w=width(bounds),h=height(bounds);
     crop(tool,w,h,lp(ui::panelRadius));
-    if(launcherStarted)bounds.top+=static_cast<int>((1-launcherAlpha)*lp(10));
+    if(launcherUi.started)bounds.top+=static_cast<int>((1-launcherUi.alpha)*lp(10));
     SetWindowPos(tool,nullptr,bounds.left,bounds.top,w,h,SWP_NOACTIVATE|SWP_NOZORDER);
 }
 
 void App::positionSearchResults() {
     if(launcherScreen()){
         // The window stays the screen; the results are a card below the field.
-        screenContent=launcherContent(); // fitLauncher also compares the room while the grid is hidden.
+        launcherUi.screenContent=launcherContent(); // fitLauncher also compares the room while the grid is hidden.
         const int statusHeight=searchStatus()?lp(searchStatusHeight):0,pad=lp(8);
         const auto card=screenResults(statusHeight);
         positionLauncherHeader();
@@ -260,7 +260,7 @@ void App::positionSearchResults() {
             std::max(1,static_cast<int>(height(card))-2*pad-statusHeight),SWP_NOACTIVATE|SWP_NOZORDER);
         return;
     }
-    const RECT anchor=appSearch?browserBounds:toolFinal;
+    const RECT anchor=appSearch?launcherUi.browserBounds:toolFinal;
     MONITORINFO monitorInfo{sizeof(monitorInfo)};
     const auto display=MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST);
     RECT work=GetMonitorInfoW(display,&monitorInfo)?monitorInfo.rcWork:screen.rcWork;
@@ -271,7 +271,7 @@ void App::positionSearchResults() {
     const int statusHeight=searchStatus()?lp(searchStatusHeight):0;
     const int maxHeight=std::max(1,height(work)-lp(24));
     const auto top=launcher::measureChrome(w,maxHeight,static_cast<int>(launcherScale()),
-        !gridFolders.empty(),appSearch&&!launcherCaption().empty(),true,toolType==Tool::search).listTop;
+        !launcherUi.gridFolders.empty(),appSearch&&!launcherCaption().empty(),true,toolType==Tool::search).listTop;
     const int h=std::min(maxHeight,top+rows*lp(launcher::searchRowHeight)+lp(14)+statusHeight);
     const int left=std::clamp(static_cast<int>(anchor.left)+(width(anchor)-w)/2,
         static_cast<int>(work.left),static_cast<int>(work.right)-w);
@@ -418,20 +418,20 @@ const wchar_t* App::searchStatus() const {
 // The launcher becomes a small search window: the list makes way for the results, and keeps its place.
 void App::beginAppSearch() {
     // A press or a drag in the list ends here, because its items give way to what the search finds.
-    if(const auto capture=GetCapture();capture&&(capture==gridScroll||GetParent(capture)==gridViewport))
+    if(const auto capture=GetCapture();capture&&(capture==launcherUi.gridScroll||GetParent(capture)==launcherUi.gridViewport))
         SendMessageW(capture,WM_CANCELMODE,0,0);
     stopGridScroll();
     endGridFade();
     endScreenPress();
     // On the whole screen the pages fade away under the results. Not where a folder is being left for the
     // search that found it: its card has its own way out, which goes on (leaveGridFolder).
-    const bool swap=!screenSwap.prepared&&leaveScreenContent();
-    browserBounds=toolFinal;
+    const bool swap=!launcherUi.screenSwap.prepared&&leaveScreenContent();
+    launcherUi.browserBounds=toolFinal;
     appSearch=true;
-    gridWheelRemainder=0;
-    if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
-    ShowWindow(gridViewport,SW_HIDE);
-    if(gridScroll)ShowWindow(gridScroll,SW_HIDE);
+    launcherUi.gridWheelRemainder=0;
+    if(launcherUi.gridTooltip)SendMessageW(launcherUi.gridTooltip,TTM_POP,0,0);
+    ShowWindow(launcherUi.gridViewport,SW_HIDE);
+    if(launcherUi.gridScroll)ShowWindow(launcherUi.gridScroll,SW_HIDE);
     if(GetFocus()!=find)SetFocus(find);
     if(swap)enterScreenContent(1,1,std::nullopt,ui::motion::change);
 }
@@ -452,15 +452,15 @@ void App::endAppSearch() {
     MONITORINFO info{sizeof(info)};
     if(GetMonitorInfoW(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST),&info)){
         const auto& work=info.rcWork;
-        const int w=std::max(1,std::min(width(browserBounds),width(work)-lp(24)));
-        const int h=std::max(1,std::min(height(browserBounds),height(work)-lp(24)));
-        const int x=std::clamp(static_cast<int>(browserBounds.left),static_cast<int>(work.left),
+        const int w=std::max(1,std::min(width(launcherUi.browserBounds),width(work)-lp(24)));
+        const int h=std::max(1,std::min(height(launcherUi.browserBounds),height(work)-lp(24)));
+        const int x=std::clamp(static_cast<int>(launcherUi.browserBounds.left),static_cast<int>(work.left),
             static_cast<int>(work.right)-w);
-        const int y=std::clamp(static_cast<int>(browserBounds.top),static_cast<int>(work.top),
+        const int y=std::clamp(static_cast<int>(launcherUi.browserBounds.top),static_cast<int>(work.top),
             static_cast<int>(work.bottom)-h);
-        browserBounds={x,y,x+w,y+h};
+        launcherUi.browserBounds={x,y,x+w,y+h};
     }
-    resizeLauncher(browserBounds);
+    resizeLauncher(launcherUi.browserBounds);
 }
 
 void App::fillResults() {
@@ -470,7 +470,7 @@ void App::fillResults() {
     if(toolType==Tool::apps&&typed.empty()){
         // The pages return with a short fade. A folder that the search found opens instead, and has prepared
         // its own arrival (openGridFolder).
-        const bool back=appSearch&&!screenSwap.prepared&&leaveScreenContent(false);
+        const bool back=appSearch&&!launcherUi.screenSwap.prepared&&leaveScreenContent(false);
         if(appSearch)endAppSearch();
         filterGrid();
         if(back)enterScreenContent(1,1,std::nullopt,ui::motion::change);
@@ -492,8 +492,8 @@ void App::fillResults() {
     const bool apps=everywhere||(route.target==PaletteTarget::apps&&!query.empty());
     if(apps&&toolType==Tool::apps){
         collectGridMatches(query);
-        found=std::move(gridMatches);
-        gridMatches.clear();
+        found=std::move(launcherUi.gridMatches);
+        launcherUi.gridMatches.clear();
     }else if(apps&&query.empty()&&!recentApps.empty())found=recentApps;
     else if(apps){
         std::lock_guard lock(index.mutex);
@@ -528,7 +528,7 @@ void App::fillResults() {
             if(found.size()>searchAppsMax)found.resize(searchAppsMax);
         }
         if(everywhere)for(auto& item:settingResults(query))found.push_back(std::move(item));
-        if(toolType==Tool::search||gridOrder==launcher::Order::name)std::ranges::stable_sort(found,better);
+        if(toolType==Tool::search||launcherUi.gridOrder==launcher::Order::name)std::ranges::stable_sort(found,better);
         // Files found for an earlier text are not listed.
         if(searchAsked==typed&&paletteSearches(route,PaletteTarget::files))appendFileResults(query,found,18);
     }

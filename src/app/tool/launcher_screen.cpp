@@ -238,8 +238,8 @@ RECT App::launcherContent() const {
 // The line below the field. The name of an open folder stands on its card, so here it is said only while a
 // search has put the card away.
 std::wstring App::screenCaption() const {
-    if(appSearch||gridFolders.empty())return launcherCaption();
-    return gridOrder==launcher::Order::name?std::wstring{}:std::wstring(launcher::orderNames[static_cast<size_t>(gridOrder)]);
+    if(appSearch||launcherUi.gridFolders.empty())return launcherCaption();
+    return launcherUi.gridOrder==launcher::Order::name?std::wstring{}:std::wstring(launcher::orderNames[static_cast<size_t>(launcherUi.gridOrder)]);
 }
 
 // The card with the results of a search: as high as its rows, and never below the Dock.
@@ -256,8 +256,8 @@ RECT App::screenResults(int statusHeight) const {
 // Favourites first, then everything else in the order of the list of all apps. There are no headings on the
 // pages; what was used often or lately is reached through the order and the filter.
 void App::orderScreenPages() {
-    auto all=std::move(gridMatches);
-    gridMatches.clear();
+    auto all=std::move(launcherUi.gridMatches);
+    launcherUi.gridMatches.clear();
     const auto favorite=[&](const AppItem& item){
         return item.kind==AppKind::application&&std::any_of(cfg.launcherFavorites.begin(),cfg.launcherFavorites.end(),
             [&](const auto& saved){return equal(item.target,saved);});
@@ -265,20 +265,20 @@ void App::orderScreenPages() {
     if(cfg.launcherPinned)for(const auto& saved:cfg.launcherFavorites){
         const auto found=std::find_if(all.begin(),all.end(),[&](const AppItem& item){
             return item.kind==AppKind::application&&equal(item.target,saved);});
-        if(found!=all.end())gridMatches.push_back(*found);
+        if(found!=all.end())launcherUi.gridMatches.push_back(*found);
     }
     if(!cfg.launcherAll)return;
     // Names of one group need not be neighbours in the order of Windows.
     std::stable_sort(all.begin(),all.end(),[](const AppItem& a,const AppItem& b){
         return launcher::initialGroup(a.name)<launcher::initialGroup(b.name);
     });
-    for(auto& item:all)if(!cfg.launcherPinned||!favorite(item))gridMatches.push_back(std::move(item));
+    for(auto& item:all)if(!cfg.launcherPinned||!favorite(item))launcherUi.gridMatches.push_back(std::move(item));
 }
 
 void App::placeScreenHeader() {
-    const bool folder=!gridFolders.empty()&&!appSearch;
+    const bool folder=!launcherUi.gridFolders.empty()&&!appSearch;
     if(const auto back=GetDlgItem(tool,gridBackId)){
-        const auto& box=screenFolder.back;
+        const auto& box=launcherUi.screenFolder.back;
         const int w=std::max(1,static_cast<int>(width(box))),h=std::max(1,static_cast<int>(height(box)));
         if(!sameChildBounds(tool,back,{box.left,box.top,box.left+w,box.top+h},folder))
             SetWindowPos(back,nullptr,box.left,box.top,w,h,
@@ -291,77 +291,77 @@ void App::placeScreenHeader() {
 launcher::Pages App::measureRootPages(const RECT& content) const {
     const int scale=static_cast<int>(launcherScale());
     return launcher::measurePages(launcher::measureScreen(content,scale,!screenCaption().empty(),1).area,scale,
-        launcher::screenIcon(cfg.launcherIcon),gridMatches.size());
+        launcher::screenIcon(cfg.launcherIcon),launcherUi.gridMatches.size());
 }
 
 void App::positionScreen() {
-    if(!gridViewport||!find)return;
+    if(!launcherUi.gridViewport||!find)return;
     const bool tracing=dataProfile()==DataProfile::development&&tool&&!toolClosing;
     if(tracing)traceOpen(tool);
     const auto layoutStart=tracing?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     const int scale=static_cast<int>(launcherScale()),icon=launcher::screenIcon(cfg.launcherIcon);
     const auto content=launcherContent();
-    screenContent=content;
+    launcherUi.screenContent=content;
     const auto layout=launcher::measureScreen(content,scale,!screenCaption().empty(),1);
-    if(gridFolders.empty()){
-        gridPages=measureRootPages(content);
-        screenDots=launcher::measureScreen(content,scale,false,gridPages.pages()).dots;
-        screenFolder={};
+    if(launcherUi.gridFolders.empty()){
+        launcherUi.gridPages=measureRootPages(content);
+        launcherUi.screenDots=launcher::measureScreen(content,scale,false,launcherUi.gridPages.pages()).dots;
+        launcherUi.screenFolder={};
     }else{
-        screenFolder=launcher::measureFolder({content.left,layout.chrome.listTop,content.right,content.bottom},scale,icon,
-            std::max<size_t>(1,gridMatches.size()));
-        screenFolder.pages.count=gridMatches.size();
-        gridPages=screenFolder.pages;
-        screenDots=screenFolder.dots;
+        launcherUi.screenFolder=launcher::measureFolder({content.left,layout.chrome.listTop,content.right,content.bottom},scale,icon,
+            std::max<size_t>(1,launcherUi.gridMatches.size()));
+        launcherUi.screenFolder.pages.count=launcherUi.gridMatches.size();
+        launcherUi.gridPages=launcherUi.screenFolder.pages;
+        launcherUi.screenDots=launcherUi.screenFolder.dots;
     }
-    if(screenKeep!=SIZE_MAX){
-        if(!gridMatches.empty())gridOffset=gridPages.pageOf(std::min(screenKeep,gridMatches.size()-1));
-        screenKeep=SIZE_MAX;
+    if(launcherUi.screenKeep!=SIZE_MAX){
+        if(!launcherUi.gridMatches.empty())launcherUi.gridOffset=launcherUi.gridPages.pageOf(std::min(launcherUi.screenKeep,launcherUi.gridMatches.size()-1));
+        launcherUi.screenKeep=SIZE_MAX;
     }
-    gridOffset=gridPages.page(gridOffset);
-    gridLayout={}; // Of the window. Nothing here reads it.
+    launcherUi.gridOffset=launcherUi.gridPages.page(launcherUi.gridOffset);
+    launcherUi.gridLayout={}; // Of the window. Nothing here reads it.
     positionLauncherHeader();
     // Windows would take along what the list and its tiles show, and that would be seen in the wrong places until
     // the new content is painted. Without it the screen stays as it is until everything changes at once, below.
-    const int viewportW=std::max(1,static_cast<int>(width(gridPages.grid)));
-    const int viewportH=std::max(1,static_cast<int>(height(gridPages.grid)));
-    const auto first=gridPages.first(gridOffset),last=gridPages.last(gridOffset);
-    const size_t previousButtons=gridButtons.size();
-    if(previousButtons==0)screenTileTooltips.reset(gridTooltip,gridViewport);
-    const auto targetButtons=std::min<size_t>(gridPages.last(0),gridMaxItems);
+    const int viewportW=std::max(1,static_cast<int>(width(launcherUi.gridPages.grid)));
+    const int viewportH=std::max(1,static_cast<int>(height(launcherUi.gridPages.grid)));
+    const auto first=launcherUi.gridPages.first(launcherUi.gridOffset),last=launcherUi.gridPages.last(launcherUi.gridOffset);
+    const size_t previousButtons=launcherUi.gridButtons.size();
+    if(previousButtons==0)screenTileTooltips.reset(launcherUi.gridTooltip,launcherUi.gridViewport);
+    const auto targetButtons=std::min<size_t>(launcherUi.gridPages.last(0),gridMaxItems);
     const auto tileFont=launcherFont(font);
-    gridButtons.reserve(targetButtons);
-    while(gridButtons.size()<targetButtons){
-        const auto slot=gridButtons.size();
+    launcherUi.gridButtons.reserve(targetButtons);
+    while(launcherUi.gridButtons.size()<targetButtons){
+        const auto slot=launcherUi.gridButtons.size();
         const auto item=first+slot;
         const bool used=item<last;
         // Start with the accessible name, bounds and visibility already in place inside the viewport before
         // it is shown, so binding skips caption readbacks, placement and WM_SETREDRAW toggles.
-        const auto name=used?gridMatches[item].name.c_str():L"";
-        const auto box=used?gridPages.bounds(item):RECT{0,0,1,1};
+        const auto name=used?launcherUi.gridMatches[item].name.c_str():L"";
+        const auto box=used?launcherUi.gridPages.bounds(item):RECT{0,0,1,1};
         const DWORD style=WS_CHILD|BS_OWNERDRAW|WS_TABSTOP|(used?WS_VISIBLE:0);
-        const auto tile=CreateWindowExW(0,L"BUTTON",name,style,box.left,box.top,width(box),height(box),gridViewport,
+        const auto tile=CreateWindowExW(0,L"BUTTON",name,style,box.left,box.top,width(box),height(box),launcherUi.gridViewport,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridItemId+static_cast<int>(slot))),instance(),nullptr);
         if(!tile)break;
         SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(tileFont),FALSE);
         SetWindowSubclass(tile,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
-        gridButtons.push_back(tile);
+        launcherUi.gridButtons.push_back(tile);
     }
-    if(gridButtons.size()>previousButtons)screenTileTooltips.noteGrown();
-    if(!sameChildBounds(tool,gridViewport,{gridPages.grid.left,gridPages.grid.top,
-        gridPages.grid.left+viewportW,gridPages.grid.top+viewportH},true))
-        SetWindowPos(gridViewport,nullptr,gridPages.grid.left,gridPages.grid.top,viewportW,viewportH,
+    if(launcherUi.gridButtons.size()>previousButtons)screenTileTooltips.noteGrown();
+    if(!sameChildBounds(tool,launcherUi.gridViewport,{launcherUi.gridPages.grid.left,launcherUi.gridPages.grid.top,
+        launcherUi.gridPages.grid.left+viewportW,launcherUi.gridPages.grid.top+viewportH},true))
+        SetWindowPos(launcherUi.gridViewport,nullptr,launcherUi.gridPages.grid.left,launcherUi.gridPages.grid.top,viewportW,viewportH,
             SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
-    gridBindingsDirty=true;
+    launcherUi.gridBindingsDirty=true;
     {
-        ScreenBindScope bind(true,previousButtons,gridOffset);
-        showGridPage(gridOffset);
+        ScreenBindScope bind(true,previousButtons,launcherUi.gridOffset);
+        showGridPage(launcherUi.gridOffset);
     }
-    if(tracing&&gridFolders.empty()&&!appSearch){
+    if(tracing&&launcherUi.gridFolders.empty()&&!appSearch){
         const auto layoutMs=std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now()-layoutStart).count();
-        traceLayout(tool,gridMatches.size(),visibleGrid.size(),gridButtons.size(),screenDots.boxes(),gridPages.pages(),
-            indexReady,IsWindowVisible(tool)!=FALSE,screenVeil,layoutMs);
+        traceLayout(tool,launcherUi.gridMatches.size(),launcherUi.visibleGrid.size(),launcherUi.gridButtons.size(),launcherUi.screenDots.boxes(),launcherUi.gridPages.pages(),
+            indexReady,IsWindowVisible(tool)!=FALSE,launcherUi.screenVeil,layoutMs);
     }
     if(tool&&IsWindowVisible(tool))
         RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
@@ -369,67 +369,67 @@ void App::positionScreen() {
 
 // Puts the items of a page on the tiles. The tiles keep their windows, their order for Tab and their numbers.
 void App::showGridPage(int sheet) {
-    gridOffset=gridPages.page(sheet);
-    gridFirst=gridPages.first(gridOffset);
-    const auto visible=std::min(gridPages.last(gridOffset)-gridFirst,gridButtons.size());
+    launcherUi.gridOffset=launcherUi.gridPages.page(sheet);
+    launcherUi.gridFirst=launcherUi.gridPages.first(launcherUi.gridOffset);
+    const auto visible=std::min(launcherUi.gridPages.last(launcherUi.gridOffset)-launcherUi.gridFirst,launcherUi.gridButtons.size());
     const bool toolShown=tool&&IsWindowVisible(tool)!=FALSE;
-    const bool freshPosition=screenBind.fromPosition&&screenBind.sheet==gridOffset;
+    const bool freshPosition=screenBind.fromPosition&&screenBind.sheet==launcherUi.gridOffset;
     const bool freshAll=freshPosition&&screenBind.freshFrom==0;
     const auto slotOf=[&](HWND control){
-        return static_cast<size_t>(std::find(gridButtons.begin(),gridButtons.end(),control)-gridButtons.begin());
+        return static_cast<size_t>(std::find(launcherUi.gridButtons.begin(),launcherUi.gridButtons.end(),control)-launcherUi.gridButtons.begin());
     };
     // A press on a tile ends here: the tile is about to stand for another app.
-    if(!freshAll)if(const auto capture=GetCapture();capture&&slotOf(capture)<gridButtons.size())SendMessageW(capture,WM_CANCELMODE,0,0);
-    const auto focus=freshAll?gridButtons.size():slotOf(GetFocus());
-    if(gridTooltip&&toolShown)SendMessageW(gridTooltip,TTM_POP,0,0);
-    visibleGrid.assign(gridMatches.begin()+gridFirst,gridMatches.begin()+gridFirst+visible);
+    if(!freshAll)if(const auto capture=GetCapture();capture&&slotOf(capture)<launcherUi.gridButtons.size())SendMessageW(capture,WM_CANCELMODE,0,0);
+    const auto focus=freshAll?launcherUi.gridButtons.size():slotOf(GetFocus());
+    if(launcherUi.gridTooltip&&toolShown)SendMessageW(launcherUi.gridTooltip,TTM_POP,0,0);
+    launcherUi.visibleGrid.assign(launcherUi.gridMatches.begin()+launcherUi.gridFirst,launcherUi.gridMatches.begin()+launcherUi.gridFirst+visible);
     for(size_t slot=0;slot<visible;++slot){
-        const auto tile=gridButtons[slot];
-        if(!launcherFades.empty())launcherFades.erase(tile);
+        const auto tile=launcherUi.gridButtons[slot];
+        if(!launcherUi.fades.empty())launcherUi.fades.erase(tile);
         if(freshPosition&&slot>=screenBind.freshFrom)continue;
-        if(windowText(tile)!=visibleGrid[slot].name){
+        if(windowText(tile)!=launcherUi.visibleGrid[slot].name){
             // A button paints itself as soon as its text changes. Paint the page together below.
             if(toolShown)SendMessageW(tile,WM_SETREDRAW,FALSE,0);
-            SetWindowTextW(tile,visibleGrid[slot].name.c_str());
+            SetWindowTextW(tile,launcherUi.visibleGrid[slot].name.c_str());
             if(toolShown)SendMessageW(tile,WM_SETREDRAW,TRUE,0);
         }
     }
-    if(!freshAll&&!launcher::positionTiles(gridButtons,visible,nullptr,
-        [&](size_t slot){return gridPages.bounds(gridFirst+slot);}))
+    if(!freshAll&&!launcher::positionTiles(launcherUi.gridButtons,visible,nullptr,
+        [&](size_t slot){return launcherUi.gridPages.bounds(launcherUi.gridFirst+slot);}))
         log(L"Launcher page placement failed");
     // The focus stays on a tile that can be seen, or goes back to the field.
-    if(focus<gridButtons.size()&&focus>=visible){
+    if(focus<launcherUi.gridButtons.size()&&focus>=visible){
         // A button paints itself as soon as it gets the focus, here before the rest of its page.
-        const auto next=visible?gridButtons[visible-1]:nullptr;
+        const auto next=visible?launcherUi.gridButtons[visible-1]:nullptr;
         if(next&&toolShown)SendMessageW(next,WM_SETREDRAW,FALSE,0);
         SetFocus(next?next:find);
         if(next&&toolShown)SendMessageW(next,WM_SETREDRAW,TRUE,0);
     }
-    gridBindingsDirty=false;
+    launcherUi.gridBindingsDirty=false;
     // What the launcher shows first when it opens is the last to go when it has closed (restLauncherIcons).
-    if(gridFolders.empty()&&!appSearch&&gridOffset==0)
-        shelfRest={shelfWants(0,gridPages.perPage()),shelfTileSide(),shelfBudget()};
+    if(launcherUi.gridFolders.empty()&&!appSearch&&launcherUi.gridOffset==0)
+        launcherUi.shelfRest={shelfWants(0,launcherUi.gridPages.perPage()),shelfTileSide(),shelfBudget()};
     queueGridImages();
-    if(dataProfile()==DataProfile::development&&gridFolders.empty()&&!appSearch&&gridOffset==0&&!visibleGrid.empty()){
-        const auto wants=visibleGrid.size()==gridPages.last(0)?shelfRest.first:shelfWants(gridFirst,gridFirst+visibleGrid.size());
+    if(dataProfile()==DataProfile::development&&launcherUi.gridFolders.empty()&&!appSearch&&launcherUi.gridOffset==0&&!launcherUi.visibleGrid.empty()){
+        const auto wants=launcherUi.visibleGrid.size()==launcherUi.gridPages.last(0)?launcherUi.shelfRest.first:shelfWants(launcherUi.gridFirst,launcherUi.gridFirst+launcherUi.visibleGrid.size());
         size_t missing{};
-        for(const auto& want:wants)if(launcherShelf.side(want.target)<want.side)++missing;
+        for(const auto& want:wants)if(launcherUi.shelf.side(want.target)<want.side)++missing;
         noteLauncherIcons(tool,wants.size(),missing);
     }
     updateGridDots();
     SetTimer(bar,screenWarmTimer,screenWarmPause,nullptr);
     if(!screenBind.fromPosition&&toolShown)
-        RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+        RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
 }
 
 void App::turnGridPage(int sheet,bool animate) {
-    sheet=gridPages.page(sheet);
-    if(sheet==gridOffset&&!gridBindingsDirty)return;
-    const bool slid=animate&&!gridBindingsDirty&&slideGridPages(sheet);
+    sheet=launcherUi.gridPages.page(sheet);
+    if(sheet==launcherUi.gridOffset&&!launcherUi.gridBindingsDirty)return;
+    const bool slid=animate&&!launcherUi.gridBindingsDirty&&slideGridPages(sheet);
     if(!slid)endPageSlide();
     showGridPage(sheet);
     // The empty tiles are there before the pictures above them move on.
-    if(slid)RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+    if(slid)RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
     else paintGridPage();
 }
 
@@ -438,29 +438,29 @@ void App::turnGridPage(int sheet,bool animate) {
 // the tiles paint themselves as before.
 void App::paintGridPage() {
     RECT area{};
-    if(!gridViewport||gridBlank||screenVeil||!IsWindowVisible(gridViewport)||!GetClientRect(gridViewport,&area)||IsRectEmpty(&area))return;
+    if(!launcherUi.gridViewport||launcherUi.gridBlank||launcherUi.screenVeil||!IsWindowVisible(launcherUi.gridViewport)||!GetClientRect(launcherUi.gridViewport,&area)||IsRectEmpty(&area))return;
     // Without the style of the window, whose own drawing leaves its tiles out.
-    const auto dc=GetDCEx(gridViewport,nullptr,DCX_CACHE|DCX_CLIPSIBLINGS);
+    const auto dc=GetDCEx(launcherUi.gridViewport,nullptr,DCX_CACHE|DCX_CLIPSIBLINGS);
     if(!dc)return;
     const auto memory=CreateCompatibleDC(dc);
     const auto bitmap=memory?CreateCompatibleBitmap(dc,width(area),height(area)):nullptr;
     bool painted=false;
     if(bitmap){
         const auto old=SelectObject(memory,bitmap);
-        paintLauncherUnder(memory,gridViewport,area);
+        paintLauncherUnder(memory,launcherUi.gridViewport,area);
         const bool cues=!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
         const auto focus=GetFocus(),capture=GetCapture();
         const auto tileDc=CreateCompatibleDC(memory);
         const auto colors=palette();
-        for(size_t slot=0;slot<visibleGrid.size()&&slot<gridButtons.size();++slot){
-            const auto tile=gridButtons[slot];
+        for(size_t slot=0;slot<launcherUi.visibleGrid.size()&&slot<launcherUi.gridButtons.size();++slot){
+            const auto tile=launcherUi.gridButtons[slot];
             const bool pressed=(tile==focus||tile==capture)&&(SendMessageW(tile,BM_GETSTATE,0,0)&BST_PUSHED);
             const auto target=pressed?launcher::pressLevel:
                 GetPropW(tile,buttonHover)?launcher::hoverLevel:launcher::restLevel;
             const double level=launcherLevel(tile,target);
-            const auto bounds=gridPages.bounds(gridFirst+slot);
-            const auto& entry=visibleGrid[slot];
-            if(tileDc&&level<=launcher::hoverLevel&&width(bounds)==gridPages.tileWidth&&height(bounds)==gridPages.tileHeight){
+            const auto bounds=launcherUi.gridPages.bounds(launcherUi.gridFirst+slot);
+            const auto& entry=launcherUi.visibleGrid[slot];
+            if(tileDc&&level<=launcher::hoverLevel&&width(bounds)==launcherUi.gridPages.tileWidth&&height(bounds)==launcherUi.gridPages.tileHeight){
                 if(level>0||(cues&&tile==focus)){
                     RECT plate=bounds;InflateRect(&plate,-lp(2),-lp(2));
                     ui::card(memory,plate,lp(ui::cardRadius),
@@ -487,45 +487,45 @@ void App::paintGridPage() {
         DeleteObject(bitmap);
     }
     if(memory)DeleteDC(memory);
-    ReleaseDC(gridViewport,dc);
-    if(painted)RedrawWindow(gridViewport,nullptr,nullptr,RDW_VALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+    ReleaseDC(launcherUi.gridViewport,dc);
+    if(painted)RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_VALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
 }
 
 // One button for each page, or a single one that names the page when there are too many for dots.
 void App::updateGridDots() {
-    const int wanted=launcherScreen()&&!appSearch&&gridViewport?screenDots.boxes():0;
-    const int sheets=gridPages.pages();
-    const int previous=static_cast<int>(gridDots.size());
+    const int wanted=launcherScreen()&&!appSearch&&launcherUi.gridViewport?launcherUi.screenDots.boxes():0;
+    const int sheets=launcherUi.gridPages.pages();
+    const int previous=static_cast<int>(launcherUi.gridDots.size());
     const bool toolShown=tool&&IsWindowVisible(tool)!=FALSE;
-    while(static_cast<int>(gridDots.size())<wanted){
-        const int at=static_cast<int>(gridDots.size());
-        const int sheet=screenDots.text?gridOffset:at;
+    while(static_cast<int>(launcherUi.gridDots.size())<wanted){
+        const int at=static_cast<int>(launcherUi.gridDots.size());
+        const int sheet=launcherUi.screenDots.text?launcherUi.gridOffset:at;
         const auto name=launcher::pageName(sheet,sheets);
-        const auto box=screenDots.box(at);
-        const DWORD style=WS_CHILD|WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY|(sheet==gridOffset?WS_TABSTOP:0);
+        const auto box=launcherUi.screenDots.box(at);
+        const DWORD style=WS_CHILD|WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY|(sheet==launcherUi.gridOffset?WS_TABSTOP:0);
         const auto dot=CreateWindowExW(0,L"BUTTON",name.c_str(),style,box.left,box.top,width(box),height(box),tool,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridDotId+at)),instance(),nullptr);
         if(!dot)break;
         SetWindowSubclass(dot,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
         toolChildren.push_back(dot);
-        gridDots.push_back(dot);
+        launcherUi.gridDots.push_back(dot);
     }
     for(int at=0;at<previous;++at){
-        const auto dot=gridDots[at];
+        const auto dot=launcherUi.gridDots[at];
         if(at>=wanted){
             if(GetWindowLongPtrW(dot,GWL_STYLE)&WS_VISIBLE)ShowWindow(dot,SW_HIDE);
             continue;
         }
-        const int sheet=screenDots.text?gridOffset:at;
+        const int sheet=launcherUi.screenDots.text?launcherUi.gridOffset:at;
         const auto name=launcher::pageName(sheet,sheets);
         const bool textChanged=windowText(dot)!=name;
         if(textChanged)SetWindowTextW(dot,name.c_str());
         // Tab stops at the dot of the page on screen; the arrow keys go on from there.
         const auto style=GetWindowLongPtrW(dot,GWL_STYLE);
-        const auto next=sheet==gridOffset?style|WS_TABSTOP:style&~WS_TABSTOP;
+        const auto next=sheet==launcherUi.gridOffset?style|WS_TABSTOP:style&~WS_TABSTOP;
         const bool styleChanged=next!=style;
         if(styleChanged)SetWindowLongPtrW(dot,GWL_STYLE,next);
-        const auto box=screenDots.box(at);
+        const auto box=launcherUi.screenDots.box(at);
         const bool moved=!sameChildBounds(tool,dot,box,true);
         if(moved)SetWindowPos(dot,nullptr,box.left,box.top,width(box),height(box),
             SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_SHOWWINDOW);
@@ -535,8 +535,8 @@ void App::updateGridDots() {
 
 // Whether a control stands on the card of the open folder and not on the picture.
 bool App::onLauncherCard(HWND control) const {
-    if(gridFolders.empty()||appSearch||screenVeil||!control)return false;
-    if(control==gridViewport||GetParent(control)==gridViewport)return true;
+    if(launcherUi.gridFolders.empty()||appSearch||launcherUi.screenVeil||!control)return false;
+    if(control==launcherUi.gridViewport||GetParent(control)==launcherUi.gridViewport)return true;
     const int id=GetDlgCtrlID(control);
     return GetParent(control)==tool&&(id==gridBackId||(id>=gridDotId&&id<gridDotId+launcher::dotLimit));
 }
@@ -544,36 +544,36 @@ bool App::onLauncherCard(HWND control) const {
 // The colour under a control, for the plate that is mixed from it. The picture is blurred until nothing in it
 // has an edge, so that its colour in the middle of a control stands for all of it.
 COLORREF App::launcherUnderColor(HWND control) const {
-    if(!launcherScreen()||!backdropPicture.pixels||onLauncherCard(control))return launcherBackground();
+    if(!launcherScreen()||!launcherUi.backdropPicture.pixels||onLauncherCard(control))return launcherBackground();
     RECT area{};
     if(!control||!GetClientRect(control,&area))return launcherBackground();
     POINT middle{width(area)/2,height(area)/2};
     MapWindowPoints(control,tool,&middle,1);
-    if(middle.x<0||middle.y<0||middle.x>=backdropPicture.size.cx||middle.y>=backdropPicture.size.cy)return launcherBackground();
-    const auto pixel=backdropPicture.pixels[static_cast<size_t>(middle.y)*backdropPicture.size.cx+middle.x];
+    if(middle.x<0||middle.y<0||middle.x>=launcherUi.backdropPicture.size.cx||middle.y>=launcherUi.backdropPicture.size.cy)return launcherBackground();
+    const auto pixel=launcherUi.backdropPicture.pixels[static_cast<size_t>(middle.y)*launcherUi.backdropPicture.size.cx+middle.x];
     return RGB(pixel>>16&255,pixel>>8&255,pixel&255);
 }
 
 // Paints what lies under a control into its own drawing: the picture, the card, or the colour of the theme.
 void App::paintLauncherUnder(HDC dc,HWND control,const RECT& area) const {
-    if(!launcherScreen()||!backdropDc||onLauncherCard(control)){ui::fill(dc,area,launcherBackground());return;}
+    if(!launcherScreen()||!launcherUi.backdropDc||onLauncherCard(control)){ui::fill(dc,area,launcherBackground());return;}
     POINT origin{};
     if(control!=tool)MapWindowPoints(control,tool,&origin,1);
-    if(!BitBlt(dc,area.left,area.top,width(area),height(area),backdropDc,origin.x+area.left,origin.y+area.top,SRCCOPY))
+    if(!BitBlt(dc,area.left,area.top,width(area),height(area),launcherUi.backdropDc,origin.x+area.left,origin.y+area.top,SRCCOPY))
         ui::fill(dc,area,launcherBackground());
 }
 
 void App::drawLauncherScreen(HDC dc,RECT area) {
     if(dataProfile()==DataProfile::development&&tool&&!toolClosing&&IsWindowVisible(tool))
-        traceFirstPaint(tool,find!=nullptr,indexReady,visibleGrid.size(),backdropPicture.bitmap!=nullptr,
-            gridMotionEnabled(),screenVeil);
+        traceFirstPaint(tool,find!=nullptr,indexReady,launcherUi.visibleGrid.size(),launcherUi.backdropPicture.bitmap!=nullptr,
+            gridMotionEnabled(),launcherUi.screenVeil);
     const auto colors=palette();
     paintLauncherUnder(dc,tool,area);
     const auto chrome=launcherChrome();
     drawLauncherField(dc,{});
     ui::icon(dc,Glyph::search,chrome.icon,ui::readable(colors.quiet,colors.text,launcherFieldColor()));
     if(const auto caption=screenCaption();!caption.empty())
-        ui::label(dc,caption,{screenContent.left+lp(16),chrome.captionTop,screenContent.right-lp(16),chrome.captionBottom},
+        ui::label(dc,caption,{launcherUi.screenContent.left+lp(16),chrome.captionTop,launcherUi.screenContent.right-lp(16),chrome.captionBottom},
             launcherFont(bold),colors.text,DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
     if(searchVisible()){
         const auto* told=searchStatus();
@@ -588,9 +588,9 @@ void App::drawLauncherScreen(HDC dc,RECT area) {
         }
         if(told)surfaceText(dc,told,{card.left+pad+lp(13),card.bottom-pad-note,card.right-pad,card.bottom-pad},
             launcherFont(smallFont),launcherQuiet());
-    }else if(!gridFolders.empty()&&!screenVeil){
-        ui::card(dc,screenFolder.card,lp(ui::panelRadius),launcherBackground(),launcherEdge());
-        ui::label(dc,gridFolders.back().item.name,screenFolder.title,launcherFont(bold),colors.text,
+    }else if(!launcherUi.gridFolders.empty()&&!launcherUi.screenVeil){
+        ui::card(dc,launcherUi.screenFolder.card,lp(ui::panelRadius),launcherBackground(),launcherEdge());
+        ui::label(dc,launcherUi.gridFolders.back().item.name,launcherUi.screenFolder.title,launcherFont(bold),colors.text,
             DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
 }
@@ -598,20 +598,20 @@ void App::drawLauncherScreen(HDC dc,RECT area) {
 HFONT App::screenLabelFont() {
     const auto source=launcherFont(font);
     const int size=lp(13);
-    if(screenLabel.face&&screenLabel.from==source&&screenLabel.size==size)return screenLabel.face;
-    if(screenLabel.face)DeleteObject(screenLabel.face);
-    screenLabel={};
+    if(launcherUi.screenLabel.face&&launcherUi.screenLabel.from==source&&launcherUi.screenLabel.size==size)return launcherUi.screenLabel.face;
+    if(launcherUi.screenLabel.face)DeleteObject(launcherUi.screenLabel.face);
+    launcherUi.screenLabel={};
     LOGFONTW description{};
     if(GetObjectW(source,sizeof(description),&description)){
         description.lfHeight=-size;
-        screenLabel={CreateFontIndirectW(&description),source,size};
+        launcherUi.screenLabel={CreateFontIndirectW(&description),source,size};
     }
-    return screenLabel.face?screenLabel.face:source; // The normal text where the font cannot be made.
+    return launcherUi.screenLabel.face?launcherUi.screenLabel.face:source; // The normal text where the font cannot be made.
 }
 
 // The icon and the name of a tile. pressed: by how many pixels the icon gives way.
 void App::drawScreenContent(HDC dc,const AppItem& entry,RECT bounds,int pressed) {
-    const int size=gridPages.icon;
+    const int size=launcherUi.gridPages.icon;
     const int left=bounds.left+(width(bounds)-size)/2,top=bounds.top+lp(launcher::tilePadTop);
     drawLauncherIcon(dc,entry,symbolAt(left+pressed/2,top+pressed/2,size-pressed));
     const int labelTop=top+size+lp(launcher::tileLabelGap);
@@ -620,7 +620,7 @@ void App::drawScreenContent(HDC dc,const AppItem& entry,RECT bounds,int pressed)
 }
 
 bool App::paintScreenIcons(DWORD* pixels,int wide,int tall,const std::function<void(HDC,COLORREF)>& draw) {
-    const launcher::HeldIcons::Hold hold(heldIcons);
+    const launcher::HeldIcons::Hold hold(launcherUi.heldIcons);
     return ui::paintTransparent(pixels,wide,tall,draw);
 }
 
@@ -632,9 +632,9 @@ void App::drawScreenTile(HDC dc,const AppItem& entry,RECT bounds,COLORREF under,
         ui::card(dc,plate,lp(ui::cardRadius),level>0?launcherFace(under,level):CLR_INVALID,focus?colors.focus:CLR_INVALID);
     }
     // A press makes the icon a little smaller, as something that gives way.
-    const int size=gridPages.icon,pressed=level>launcher::hoverLevel?
+    const int size=launcherUi.gridPages.icon,pressed=level>launcher::hoverLevel?
         static_cast<int>(std::lround(size*.04*(level-launcher::hoverLevel)/(launcher::pressLevel-launcher::hoverLevel))):0;
-    const auto* tile=pressed||width(bounds)!=gridPages.tileWidth||height(bounds)!=gridPages.tileHeight?nullptr:screenTile(entry);
+    const auto* tile=pressed||width(bounds)!=launcherUi.gridPages.tileWidth||height(bounds)!=launcherUi.gridPages.tileHeight?nullptr:screenTile(entry);
     if(const auto memory=tile?CreateCompatibleDC(dc):nullptr){
         const auto old=SelectObject(memory,tile->bitmap);
         const bool drawn=AlphaBlend(dc,bounds.left,bounds.top,width(bounds),height(bounds),memory,0,0,width(bounds),height(bounds),
@@ -650,9 +650,9 @@ void App::drawScreenItem(const DRAWITEMSTRUCT& item,double level) {
     paintLauncherUnder(item.hDC,item.hwndItem,item.rcItem);
     const auto slot=static_cast<size_t>(static_cast<int>(item.CtlID)-gridItemId);
     // While pictures of the pages move above them, the tiles show nothing of their own.
-    if(slot>=visibleGrid.size()||gridBlank||screenVeil)return;
+    if(slot>=launcherUi.visibleGrid.size()||launcherUi.gridBlank||launcherUi.screenVeil)return;
     const bool focus=(item.itemState&ODS_FOCUS)&&!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
-    drawScreenTile(item.hDC,visibleGrid[slot],item.rcItem,launcherUnderColor(item.hwndItem),level,focus);
+    drawScreenTile(item.hDC,launcherUi.visibleGrid[slot],item.rcItem,launcherUnderColor(item.hwndItem),level,focus);
 }
 
 void App::drawGridDot(const DRAWITEMSTRUCT& item) {
@@ -661,19 +661,19 @@ void App::drawGridDot(const DRAWITEMSTRUCT& item) {
         const auto bounds=item.rcItem;
         paintLauncherUnder(dc,item.hwndItem,bounds);
         // They stay while the pages come and go above them; those of a folder are in the picture of its card.
-        if(screenVeil&&!(screenSwap.lift&&gridFolders.empty()))return;
+        if(launcherUi.screenVeil&&!(launcherUi.screenSwap.lift&&launcherUi.gridFolders.empty()))return;
         const auto under=launcherUnderColor(item.hwndItem);
         const int at=static_cast<int>(item.CtlID)-gridDotId;
-        const bool current=screenDots.text||at==gridOffset;
+        const bool current=launcherUi.screenDots.text||at==launcherUi.gridOffset;
         const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr;
         const bool focus=(item.itemState&ODS_FOCUS)&&!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
-        if(focus||(screenDots.text&&hover)){
-            RECT plate=bounds;InflateRect(&plate,screenDots.text?0:-lp(1),-lp(3));
-            ui::card(dc,plate,lp(ui::controlRadius),screenDots.text&&hover?launcherFace(under,launcher::hoverLevel):CLR_INVALID,
+        if(focus||(launcherUi.screenDots.text&&hover)){
+            RECT plate=bounds;InflateRect(&plate,launcherUi.screenDots.text?0:-lp(1),-lp(3));
+            ui::card(dc,plate,lp(ui::controlRadius),launcherUi.screenDots.text&&hover?launcherFace(under,launcher::hoverLevel):CLR_INVALID,
                 focus?colors.focus:CLR_INVALID);
         }
-        if(screenDots.text){
-            ui::label(dc,launcher::pageText(gridOffset,gridPages.pages()),bounds,launcherFont(smallFont),colors.text,
+        if(launcherUi.screenDots.text){
+            ui::label(dc,launcher::pageText(launcherUi.gridOffset,launcherUi.gridPages.pages()),bounds,launcherFont(smallFont),colors.text,
                 DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
             return;
         }
@@ -688,35 +688,35 @@ void App::drawGridDot(const DRAWITEMSTRUCT& item) {
 
 bool App::handleScreenKey(const MSG& msg,size_t item) {
     const auto key=msg.wParam;
-    if(gridMatches.empty())return false;
-    const bool dot=std::find(gridDots.begin(),gridDots.end(),msg.hwnd)!=gridDots.end();
+    if(launcherUi.gridMatches.empty())return false;
+    const bool dot=std::find(launcherUi.gridDots.begin(),launcherUi.gridDots.end(),msg.hwnd)!=launcherUi.gridDots.end();
     if(item==SIZE_MAX){
-        if(key==VK_PRIOR||key==VK_NEXT){turnGridPage(gridOffset+(key==VK_NEXT?1:-1),true);return true;}
+        if(key==VK_PRIOR||key==VK_NEXT){turnGridPage(launcherUi.gridOffset+(key==VK_NEXT?1:-1),true);return true;}
         if(dot&&(key==VK_LEFT||key==VK_RIGHT)){
-            turnGridPage(gridOffset+(key==VK_RIGHT?1:-1),true);
+            turnGridPage(launcherUi.gridOffset+(key==VK_RIGHT?1:-1),true);
             // The dot of the new page takes the focus, so that the keys go on from it.
-            if(!screenDots.text&&gridOffset<static_cast<int>(gridDots.size()))SetFocus(gridDots[gridOffset]);
+            if(!launcherUi.screenDots.text&&launcherUi.gridOffset<static_cast<int>(launcherUi.gridDots.size()))SetFocus(launcherUi.gridDots[launcherUi.gridOffset]);
             return true;
         }
         if(dot&&(key==VK_HOME||key==VK_END)){
-            turnGridPage(key==VK_HOME?0:gridPages.pages()-1,true);
-            if(!screenDots.text&&gridOffset<static_cast<int>(gridDots.size()))SetFocus(gridDots[gridOffset]);
+            turnGridPage(key==VK_HOME?0:launcherUi.gridPages.pages()-1,true);
+            if(!launcherUi.screenDots.text&&launcherUi.gridOffset<static_cast<int>(launcherUi.gridDots.size()))SetFocus(launcherUi.gridDots[launcherUi.gridOffset]);
             return true;
         }
-        if(key==VK_DOWN&&msg.hwnd==find){focusGridItem(gridFirst);return true;}
-        if(key==VK_UP&&dot&&!visibleGrid.empty()){focusGridItem(gridFirst+visibleGrid.size()-1);return true;}
+        if(key==VK_DOWN&&msg.hwnd==find){focusGridItem(launcherUi.gridFirst);return true;}
+        if(key==VK_UP&&dot&&!launcherUi.visibleGrid.empty()){focusGridItem(launcherUi.gridFirst+launcherUi.visibleGrid.size()-1);return true;}
         return false; // Home, End and the arrows belong to the text of the field.
     }
     if(key!=VK_LEFT&&key!=VK_RIGHT&&key!=VK_UP&&key!=VK_DOWN&&key!=VK_HOME&&key!=VK_END&&key!=VK_PRIOR&&key!=VK_NEXT)return false;
-    if(const auto next=gridPages.move(item,key))focusGridItem(*next);
+    if(const auto next=launcherUi.gridPages.move(item,key))focusGridItem(*next);
     else if(key==VK_UP)SetFocus(find);
     return true;
 }
 
 // The press is over. It is forgotten before the capture is given up: the window hears of that as well
 // (WM_CAPTURECHANGED), and must then find nothing left to end.
-App::ScreenPress App::takeScreenPress() {
-    const auto press=std::exchange(screenPress,{});
+ScreenPress App::takeScreenPress() {
+    const auto press=std::exchange(launcherUi.screenPress,{});
     if(press.held&&GetCapture()==tool)ReleaseCapture();
     return press;
 }
@@ -727,8 +727,8 @@ App::ScreenPress App::takeScreenPress() {
 // the page is there at once, because the window closes or is built anew.
 void App::endScreenPress(bool settle) {
     const auto press=takeScreenPress();
-    if(!press.dragging||!pageSlide.active)return;
-    if(settle&&tool&&!toolClosing&&gridViewport&&gridMotionEnabled())releaseGridPages(0,0);
+    if(!press.dragging||!launcherUi.pageSlide.active)return;
+    if(settle&&tool&&!toolClosing&&launcherUi.gridViewport&&gridMotionEnabled())releaseGridPages(0,0);
     else endPageSlide();
 }
 
@@ -738,13 +738,13 @@ void App::endScreenPress(bool settle) {
 // seen there. True then: the press is dropped. A page that has all but arrived takes the press
 // (launcher::pressMeetsPicture).
 bool App::settleScreenForPress(const MSG& msg,bool onPages) {
-    if(!pageSlide.active&&!screenSwap.active)return false;
+    if(!launcherUi.pageSlide.active&&!launcherUi.screenSwap.active)return false;
     bool meets=!onPages;
-    if(onPages&&!screenSwap.active&&!screenPress.dragging&&!pageSlide.strip.empty()&&gridViewport){
-        const double pitch=gridFolders.empty()?width(toolFinal):width(gridPages.grid);
+    if(onPages&&!launcherUi.screenSwap.active&&!launcherUi.screenPress.dragging&&!launcherUi.pageSlide.strip.empty()&&launcherUi.gridViewport){
+        const double pitch=launcherUi.gridFolders.empty()?width(toolFinal):width(launcherUi.gridPages.grid);
         POINT at=msg.pt;
-        ScreenToClient(gridViewport,&at);
-        meets=launcher::pressMeetsPicture(gridPages,gridOffset,at,(pageSlide.strip.target-pageSlide.strip.at.position)*pitch,
+        ScreenToClient(launcherUi.gridViewport,&at);
+        meets=launcher::pressMeetsPicture(launcherUi.gridPages,launcherUi.gridOffset,at,(launcherUi.pageSlide.strip.target-launcherUi.pageSlide.strip.at.position)*pitch,
             static_cast<int>(launcherScale()));
     }
     stopScreenMotion(true);
@@ -754,32 +754,32 @@ bool App::settleScreenForPress(const MSG& msg,bool onPages) {
 // Clicks on empty ground, and a hand that drags the pages. Tiles are buttons that take the mouse for themselves,
 // so all of this is seen before the message reaches its window.
 bool App::handleScreenMouse(const MSG& msg) {
-    if(!launcherScreen()||!tool||toolClosing||gridMenuOpen)return false;
+    if(!launcherScreen()||!tool||toolClosing||launcherUi.gridMenuOpen)return false;
     const bool right=msg.message==WM_RBUTTONDOWN||msg.message==WM_RBUTTONDBLCLK;
     if(msg.message!=WM_LBUTTONDOWN&&msg.message!=WM_LBUTTONUP&&msg.message!=WM_MOUSEMOVE&&msg.message!=WM_LBUTTONDBLCLK&&
         !right&&msg.message!=WM_RBUTTONUP)return false;
     if(msg.hwnd!=tool&&!IsChild(tool,msg.hwnd))return false;
     POINT at=msg.pt;
     ScreenToClient(tool,&at);
-    const bool tile=std::find(gridButtons.begin(),gridButtons.end(),msg.hwnd)!=gridButtons.end();
-    const bool ground=msg.hwnd==tool||msg.hwnd==gridViewport;
+    const bool tile=std::find(launcherUi.gridButtons.begin(),launcherUi.gridButtons.end(),msg.hwnd)!=launcherUi.gridButtons.end();
+    const bool ground=msg.hwnd==tool||msg.hwnd==launcherUi.gridViewport;
     // The rim of the search field and its glass are the window itself. They stand still like the field.
     const auto field=launcherChrome().field;
     const bool onField=ground&&PtInRect(&field,at),onPages=(tile||ground)&&!onField;
     // The menu of a tile belongs to the app that is seen there. Windows opens it when the button goes up, by
     // which time nothing moves any more: the press that was dropped is remembered until then.
-    if(right){screenMenuDropped=settleScreenForPress(msg,onPages);return screenMenuDropped;}
-    if(msg.message==WM_RBUTTONUP)return std::exchange(screenMenuDropped,false);
+    if(right){launcherUi.screenMenuDropped=settleScreenForPress(msg,onPages);return launcherUi.screenMenuDropped;}
+    if(msg.message==WM_RBUTTONUP)return std::exchange(launcherUi.screenMenuDropped,false);
     if(msg.message==WM_LBUTTONDOWN||msg.message==WM_LBUTTONDBLCLK){
         endScreenPress();
-        const bool again=std::exchange(screenPressDropped,false);
-        if(settleScreenForPress(msg,onPages)){screenPressDropped=true;return true;}
+        const bool again=std::exchange(launcherUi.screenPressDropped,false);
+        if(settleScreenForPress(msg,onPages)){launcherUi.screenPressDropped=true;return true;}
         // Windows counts the press after a dropped one as the second of a double click, of which a button only
         // tells its parent. The tile is pressed as by any first press. A double click that was not dropped stays
         // one, so that two quick presses do not open an app twice.
         if(tile&&again&&msg.message==WM_LBUTTONDBLCLK){
-            screenPress.held=true;screenPress.from=msg.hwnd;
-            screenPress.start=screenPress.last=msg.pt;screenPress.lastTime=msg.time;
+            launcherUi.screenPress.held=true;launcherUi.screenPress.from=msg.hwnd;
+            launcherUi.screenPress.start=launcherUi.screenPress.last=msg.pt;launcherUi.screenPress.lastTime=msg.time;
             SendMessageW(msg.hwnd,WM_LBUTTONDOWN,msg.wParam,msg.lParam);
             return true;
         }
@@ -789,40 +789,40 @@ bool App::handleScreenMouse(const MSG& msg) {
         if(ground&&appSearch){
             const auto card=screenResults(searchStatus()?lp(launcher::searchStatusHeight):0);
             if(PtInRect(&card,at))return true;
-        }else if(ground&&!gridFolders.empty())inert=PtInRect(&screenFolder.card,at)!=FALSE;
-        screenPress.held=true;screenPress.inert=inert;screenPress.from=tile?msg.hwnd:nullptr;
-        screenPress.start=screenPress.last=msg.pt;screenPress.lastTime=msg.time;
+        }else if(ground&&!launcherUi.gridFolders.empty())inert=PtInRect(&launcherUi.screenFolder.card,at)!=FALSE;
+        launcherUi.screenPress.held=true;launcherUi.screenPress.inert=inert;launcherUi.screenPress.from=tile?msg.hwnd:nullptr;
+        launcherUi.screenPress.start=launcherUi.screenPress.last=msg.pt;launcherUi.screenPress.lastTime=msg.time;
         if(tile)return false; // The button presses itself.
         SetCapture(tool);
         return true;
     }
-    if(!screenPress.held){
-        if(msg.message==WM_MOUSEMOVE&&tile&&gridTooltip&&gridViewport&&
-            (screenTileTooltips.pending(gridButtons.size())||
-             screenTileTooltips.tooltip!=gridTooltip||
-             screenTileTooltips.viewport!=gridViewport))
-            screenTileTooltips.registerTile(gridTooltip,gridViewport,msg.hwnd);
+    if(!launcherUi.screenPress.held){
+        if(msg.message==WM_MOUSEMOVE&&tile&&launcherUi.gridTooltip&&launcherUi.gridViewport&&
+            (screenTileTooltips.pending(launcherUi.gridButtons.size())||
+             screenTileTooltips.tooltip!=launcherUi.gridTooltip||
+             screenTileTooltips.viewport!=launcherUi.gridViewport))
+            screenTileTooltips.registerTile(launcherUi.gridTooltip,launcherUi.gridViewport,msg.hwnd);
         return false;
     }
-    const bool across=!appSearch&&!gridMatches.empty();
+    const bool across=!appSearch&&!launcherUi.gridMatches.empty();
     if(msg.message==WM_MOUSEMOVE){
         if(!(msg.wParam&MK_LBUTTON)){endScreenPress(true);return false;} // Let go where no message told of it.
-        const int moved=msg.pt.x-screenPress.start.x,risen=msg.pt.y-screenPress.start.y;
-        if(!screenPress.dragging){
+        const int moved=msg.pt.x-launcherUi.screenPress.start.x,risen=msg.pt.y-launcherUi.screenPress.start.y;
+        if(!launcherUi.screenPress.dragging){
             if(!across||std::abs(moved)<lp(10)||std::abs(moved)<=std::abs(risen))return false;
             // From here on the hand holds the pages, and the tile under it is no longer pressed.
-            if(screenPress.from)SendMessageW(screenPress.from,WM_CANCELMODE,0,0);
+            if(launcherUi.screenPress.from)SendMessageW(launcherUi.screenPress.from,WM_CANCELMODE,0,0);
             SetCapture(tool);
-            screenPress.dragging=true;
-            screenPress.origin=gridOffset;
-            screenPress.start=msg.pt; // No jump by the way that it took to tell a drag from a click.
+            launcherUi.screenPress.dragging=true;
+            launcherUi.screenPress.origin=launcherUi.gridOffset;
+            launcherUi.screenPress.start=msg.pt; // No jump by the way that it took to tell a drag from a click.
             holdGridPages();
             return true;
         }
-        if(const auto elapsed=msg.time-screenPress.lastTime;elapsed>0){
-            const double speed=static_cast<double>(msg.pt.x-screenPress.last.x)/elapsed;
-            screenPress.speed=screenPress.speed*.4+speed*.6;
-            screenPress.last=msg.pt;screenPress.lastTime=msg.time;
+        if(const auto elapsed=msg.time-launcherUi.screenPress.lastTime;elapsed>0){
+            const double speed=static_cast<double>(msg.pt.x-launcherUi.screenPress.last.x)/elapsed;
+            launcherUi.screenPress.speed=launcherUi.screenPress.speed*.4+speed*.6;
+            launcherUi.screenPress.last=msg.pt;launcherUi.screenPress.lastTime=msg.time;
         }
         dragGridPages(moved);
         return true;
@@ -838,7 +838,7 @@ bool App::handleScreenMouse(const MSG& msg) {
     if(press.from)return false; // A click on a tile: the button reports it.
     if(press.inert)return true;
     // Empty ground: out of the folder, or out of the launcher.
-    if(!gridFolders.empty()&&!appSearch)leaveGridFolder();
+    if(!launcherUi.gridFolders.empty()&&!appSearch)leaveGridFolder();
     else closeTool();
     return true;
 }
@@ -850,18 +850,18 @@ bool App::backdropWanted() const {
 }
 
 void App::dropBackdropPicture() {
-    backdropFade.reset();backdropFadeStarted.reset();
-    if(backdropDc){
-        if(backdropOld)SelectObject(backdropDc,backdropOld);
-        DeleteDC(backdropDc);
+    launcherUi.backdropFade.reset();launcherUi.backdropFadeStarted.reset();
+    if(launcherUi.backdropDc){
+        if(launcherUi.backdropOld)SelectObject(launcherUi.backdropDc,launcherUi.backdropOld);
+        DeleteDC(launcherUi.backdropDc);
     }
-    if(backdropPicture.bitmap)DeleteObject(backdropPicture.bitmap);
-    backdropDc=nullptr;backdropOld=nullptr;backdropPicture={};
+    if(launcherUi.backdropPicture.bitmap)DeleteObject(launcherUi.backdropPicture.bitmap);
+    launcherUi.backdropDc=nullptr;launcherUi.backdropOld=nullptr;launcherUi.backdropPicture={};
 }
 
 void App::releaseBackdrop() {
-    backdropLoader.cancel();
-    backdropAsked=0;
+    launcherUi.backdropLoader.cancel();
+    launcherUi.backdropAsked=0;
     dropBackdropPicture();
 }
 
@@ -872,27 +872,27 @@ void App::requestBackdrop() {
     const launcher::BackdropTone tone{palette().base,palette().text};
     // Where even the plain colour would not carry the text, a picture toned towards it would not either.
     if(!tool||!backdropWanted()||launcher::backdropContrastOn(tone,tone.base)<launcher::backdropContrast){
-        const bool shown=backdropPicture.bitmap!=nullptr;
+        const bool shown=launcherUi.backdropPicture.bitmap!=nullptr;
         releaseBackdrop();
         if(tool&&launcherScreen()&&!toolClosing)traceBackdropResult(tool,L"plain",0,false,false,0);
         if(shown&&tool)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
         return;
     }
     const SIZE size{width(toolFinal),height(toolFinal)};
-    const bool fits=backdropPicture.bitmap&&backdropPicture.size.cx==size.cx&&backdropPicture.size.cy==size.cy&&sameTone(tone,backdropTone);
-    if(!fits&&backdropPicture.bitmap){
+    const bool fits=launcherUi.backdropPicture.bitmap&&launcherUi.backdropPicture.size.cx==size.cx&&launcherUi.backdropPicture.size.cy==size.cy&&sameTone(tone,launcherUi.backdropTone);
+    if(!fits&&launcherUi.backdropPicture.bitmap){
         // A picture for other colours or another size would show text that cannot be read.
         dropBackdropPicture();
         RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
     }
-    backdropTone=tone;
-    backdropLoader.attach(bar,backdropReady);
+    launcherUi.backdropTone=tone;
+    launcherUi.backdropLoader.attach(bar,backdropReady);
     // Opening asks twice: before the window is built, so that the picture is there in time, and while it is built.
-    const auto number=backdropLoader.request({cfg.video,cfg.image,size,tone},backdropAsked);
-    if(std::exchange(backdropAsked,number)!=number)
-        backdropAskedAt=std::chrono::steady_clock::now();
+    const auto number=launcherUi.backdropLoader.request({cfg.video,cfg.image,size,tone},launcherUi.backdropAsked);
+    if(std::exchange(launcherUi.backdropAsked,number)!=number)
+        launcherUi.backdropAskedAt=std::chrono::steady_clock::now();
     static bool reported;
-    if(!backdropAsked){
+    if(!launcherUi.backdropAsked){
         if(tool&&launcherScreen()&&!toolClosing)traceBackdropResult(tool,L"failed",0,false,false,0);
         if(!std::exchange(reported,true))log(L"Launcher backdrop could not be requested; keeping the plain colour");
     }
@@ -912,14 +912,14 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
         }
     };
     report(trouble);
-    if(!number||number!=backdropAsked)return; // Asked again since, or closed.
-    auto picture=backdropLoader.take(number);
+    if(!number||number!=launcherUi.backdropAsked)return; // Asked again since, or closed.
+    auto picture=launcherUi.backdropLoader.take(number);
     if(!picture.bitmap){
         if(tool&&launcherScreen()&&!toolClosing)
             traceBackdropResult(tool,L"trouble",0,false,false,static_cast<int>(trouble));
         return;
     }
-    backdropPatience.came(picture.took,picture.read);
+    launcherUi.backdropPatience.came(picture.took,picture.read);
     const bool fits=tool&&!toolClosing&&backdropWanted()&&picture.size.cx==width(toolFinal)&&picture.size.cy==height(toolFinal);
     const auto dc=fits?CreateCompatibleDC(nullptr):nullptr;
     if(!dc){
@@ -928,20 +928,20 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
             traceBackdropResult(tool,L"trouble",picture.took.count(),picture.read,false,
                 static_cast<int>(launcher::BackdropTrouble::noBitmap));
         }
-        else backdropAsked=0; // It came for a launcher that is closing, which asks again if it turns round.
+        else launcherUi.backdropAsked=0; // It came for a launcher that is closing, which asks again if it turns round.
         DeleteObject(picture.bitmap);
         return;
     }
     // A launcher that is already there keeps its look above the new one for a moment, and lets it through.
-    const bool late=!launcherStarted&&launcherAlpha>=1.&&IsWindowVisible(tool)&&gridMotionEnabled()&&
-        !pageSlide.active&&!screenSwap.active;
+    const bool late=!launcherUi.started&&launcherUi.alpha>=1.&&IsWindowVisible(tool)&&gridMotionEnabled()&&
+        !launcherUi.pageSlide.active&&!launcherUi.screenSwap.active;
     traceBackdropResult(tool,L"ready",picture.took.count(),picture.read,late,0);
     dropBackdropPicture();
-    const bool fade=late&&backdropFade.capture(tool,0)&&backdropFade.show(1);
-    if(late&&!fade)backdropFade.reset();
-    backdropPicture=picture;
-    backdropDc=dc;
-    backdropOld=SelectObject(dc,picture.bitmap);
+    const bool fade=late&&launcherUi.backdropFade.capture(tool,0)&&launcherUi.backdropFade.show(1);
+    if(late&&!fade)launcherUi.backdropFade.reset();
+    launcherUi.backdropPicture=picture;
+    launcherUi.backdropDc=dc;
+    launcherUi.backdropOld=SelectObject(dc,picture.bitmap);
     if(IsWindowVisible(tool)){
         if(find)InvalidateRect(find,nullptr,TRUE); // The field takes its colour from the picture.
         recolorScreenRows();
@@ -949,20 +949,20 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
     }
     if(!fade)return;
     GdiFlush();
-    backdropFadeStarted=std::chrono::steady_clock::now();
+    launcherUi.backdropFadeStarted=std::chrono::steady_clock::now();
     scheduleFrame();
-    if(!frameArmed){backdropFade.reset();backdropFadeStarted.reset();}
+    if(!frameArmed){launcherUi.backdropFade.reset();launcherUi.backdropFadeStarted.reset();}
 }
 
 // Before the launcher is painted for the first time. The message that tells of the picture is only read after
 // that: the launcher was painted on the plain colour, shown, and at once painted again as a whole, every time
 // that it opened. A picture that does not come in time fades in as before.
 void App::awaitBackdrop() {
-    if(!backdropAsked||backdropPicture.bitmap)return;
-    const auto passed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-backdropAskedAt);
-    if(const auto told=backdropLoader.wait(backdropAsked,backdropPatience.wait(passed)))showBackdrop(backdropAsked,*told);
+    if(!launcherUi.backdropAsked||launcherUi.backdropPicture.bitmap)return;
+    const auto passed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-launcherUi.backdropAskedAt);
+    if(const auto told=launcherUi.backdropLoader.wait(launcherUi.backdropAsked,launcherUi.backdropPatience.wait(passed)))showBackdrop(launcherUi.backdropAsked,*told);
     else{
-        backdropPatience.missed();
+        launcherUi.backdropPatience.missed();
         traceBackdropTimeout(tool);
     }
 }
@@ -973,24 +973,24 @@ void App::awaitBackdrop() {
 // and copied from then on, onto the tile itself and into the pictures of the pages that slide: drawing a page
 // of icons and names took tens of milliseconds, which was felt as a wait before every page turn.
 // Null where the picture cannot be made; the caller then draws the tile itself.
-const App::ScreenTile* App::screenTile(const AppItem& entry) {
+const ScreenTile* App::screenTile(const AppItem& entry) {
     const auto colors=palette();
-    const ScreenTileStamp stamp{gridPages.tileWidth,gridPages.tileHeight,gridPages.icon,colors.text,colors.card,colors.accent,
+    const ScreenTileStamp stamp{launcherUi.gridPages.tileWidth,launcherUi.gridPages.tileHeight,launcherUi.gridPages.icon,colors.text,colors.card,colors.accent,
         colors.quiet,screenLabelFont()};
-    if(!(stamp==screenTileStamp)){clearScreenTiles();screenTileStamp=stamp;}
-    screenTileReach=std::max(screenTileReach,gridPages.perPage());
-    auto found=screenTiles.find(entry.target);
+    if(!(stamp==launcherUi.screenTileStamp)){clearScreenTiles();launcherUi.screenTileStamp=stamp;}
+    launcherUi.screenTileReach=std::max(launcherUi.screenTileReach,launcherUi.gridPages.perPage());
+    auto found=launcherUi.screenTiles.find(entry.target);
     const auto face=entry.kind==AppKind::folder?launcherFolderFace():CLR_INVALID;
-    if(found!=screenTiles.end()&&(found->second.item.name!=entry.name||found->second.item.kind!=entry.kind||found->second.face!=face)){
+    if(found!=launcherUi.screenTiles.end()&&(found->second.item.name!=entry.name||found->second.item.kind!=entry.kind||found->second.face!=face)){
         DeleteObject(found->second.bitmap);
-        screenTiles.erase(found);
-        found=screenTiles.end();
+        launcherUi.screenTiles.erase(found);
+        found=launcherUi.screenTiles.end();
     }
-    if(found!=screenTiles.end()){found->second.used=++screenTileUse;return &found->second;}
+    if(found!=launcherUi.screenTiles.end()){found->second.used=++launcherUi.screenTileUse;return &found->second;}
     if(stamp.width<=0||stamp.height<=0)return nullptr;
     // No more than the pages around the one on screen are kept. The count goes by the largest page, that of
     // the launcher itself: with the smaller page of a folder, opening one threw away the page behind it.
-    if(const size_t most=3*screenTileReach+24;screenTiles.size()>=most)trimScreenTiles(most-most/4);
+    if(const size_t most=3*launcherUi.screenTileReach+24;launcherUi.screenTiles.size()>=most)trimScreenTiles(most-most/4);
     BITMAPINFO info{};
     info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth=stamp.width;info.bmiHeader.biHeight=-stamp.height;info.bmiHeader.biPlanes=1;
@@ -1004,13 +1004,13 @@ const App::ScreenTile* App::screenTile(const AppItem& entry) {
         if(bitmap)DeleteObject(bitmap);
         return nullptr;
     }
-    const bool sharp=launcherShelf.side(entry.target)>=launcher::SharpIcons::sideFor(stamp.icon);
-    found=screenTiles.emplace(entry.target,ScreenTile{bitmap,static_cast<DWORD*>(bits),entry,++screenTileUse,face}).first;
+    const bool sharp=launcherUi.shelf.side(entry.target)>=launcher::SharpIcons::sideFor(stamp.icon);
+    found=launcherUi.screenTiles.emplace(entry.target,ScreenTile{bitmap,static_cast<DWORD*>(bits),entry,++launcherUi.screenTileUse,face}).first;
     // The icons that are kept are too small for this size: a larger one replaces the picture when it is there.
-    if(!sharp&&stamp.icon>DockImages::keptSide&&entry.kind==AppKind::application&&sharpAsked.insert(entry.target).second){
-        sharpIcons.attach(bar,sharpIconsReady);
+    if(!sharp&&stamp.icon>DockImages::keptSide&&entry.kind==AppKind::application&&launcherUi.sharpAsked.insert(entry.target).second){
+        launcherUi.sharpIcons.attach(bar,sharpIconsReady);
         static bool reported;
-        if(!sharpIcons.ask(entry.target,stamp.icon)&&!std::exchange(reported,true))
+        if(!launcherUi.sharpIcons.ask(entry.target,stamp.icon)&&!std::exchange(reported,true))
             log(L"Launcher icons could not be loaded at their full size; keeping the smaller ones");
     }
     return &found->second;
@@ -1018,27 +1018,27 @@ const App::ScreenTile* App::screenTile(const AppItem& entry) {
 
 // Lets go of the pictures that were asked for longest ago, so that `keep` stay.
 void App::trimScreenTiles(size_t keep) {
-    if(screenTiles.size()<=keep)return;
+    if(launcherUi.screenTiles.size()<=keep)return;
     std::vector<unsigned long long> uses;
-    uses.reserve(screenTiles.size());
-    for(const auto& [target,tile]:screenTiles)uses.push_back(tile.used);
+    uses.reserve(launcherUi.screenTiles.size());
+    for(const auto& [target,tile]:launcherUi.screenTiles)uses.push_back(tile.used);
     const auto oldestKept=uses.begin()+static_cast<std::ptrdiff_t>(uses.size()-keep);
     std::nth_element(uses.begin(),oldestKept,uses.end());
     const auto limit=*oldestKept;
-    for(auto tile=screenTiles.begin();tile!=screenTiles.end();){
+    for(auto tile=launcherUi.screenTiles.begin();tile!=launcherUi.screenTiles.end();){
         if(tile->second.used>=limit){++tile;continue;}
         if(tile->second.bitmap)DeleteObject(tile->second.bitmap);
-        sharpAsked.erase(tile->first); // Painted again, it asks again for its icon at the size drawn.
-        tile=screenTiles.erase(tile);
+        launcherUi.sharpAsked.erase(tile->first); // Painted again, it asks again for its icon at the size drawn.
+        tile=launcherUi.screenTiles.erase(tile);
     }
 }
 
 void App::clearScreenTiles() {
-    for(auto& [target,tile]:screenTiles)if(tile.bitmap)DeleteObject(tile.bitmap);
-    screenTiles.clear();
-    screenTileReach=0;
-    sharpAsked.clear();
-    sharpIcons.cancel();
+    for(auto& [target,tile]:launcherUi.screenTiles)if(tile.bitmap)DeleteObject(tile.bitmap);
+    launcherUi.screenTiles.clear();
+    launcherUi.screenTileReach=0;
+    launcherUi.sharpAsked.clear();
+    launcherUi.sharpIcons.cancel();
 }
 
 // Icons have arrived: the tiles that show them, and the folders that show them among the icons of others, are
@@ -1046,25 +1046,25 @@ void App::clearScreenTiles() {
 // made way for others since, on a page that shows more icons than are kept.
 void App::forgetScreenTiles(const std::vector<std::wstring>& targets) {
     const auto has=[&](const std::wstring& target){return std::find(targets.begin(),targets.end(),target)!=targets.end();};
-    for(auto tile=screenTiles.begin();tile!=screenTiles.end();){
+    for(auto tile=launcherUi.screenTiles.begin();tile!=launcherUi.screenTiles.end();){
         bool stale=has(tile->first);
         if(!stale&&tile->second.item.kind==AppKind::folder){
-            const auto group=gridFolderIcons.find(tile->first);
-            stale=group==gridFolderIcons.end()||std::any_of(group->second.begin(),group->second.end(),has);
+            const auto group=launcherUi.gridFolderIcons.find(tile->first);
+            stale=group==launcherUi.gridFolderIcons.end()||std::any_of(group->second.begin(),group->second.end(),has);
         }
         if(!stale){++tile;continue;}
-        sharpAsked.erase(tile->first);
+        launcherUi.sharpAsked.erase(tile->first);
         DeleteObject(tile->second.bitmap);
-        tile=screenTiles.erase(tile);
+        tile=launcherUi.screenTiles.erase(tile);
     }
-    if(launcherScreen()&&gridViewport)SetTimer(bar,screenWarmTimer,screenWarmPause,nullptr);
+    if(launcherScreen()&&launcherUi.gridViewport)SetTimer(bar,screenWarmTimer,screenWarmPause,nullptr);
 }
 
 // ---- The icons of the pages ----
 
-int App::shelfTileSide() const { return std::clamp(gridPages.icon,16,DockImages::keptSide); }
+int App::shelfTileSide() const { return std::clamp(launcherUi.gridPages.icon,16,DockImages::keptSide); }
 // A folder shows up to nine icons on a tile of the size of an icon (drawLauncherIcon).
-int App::shelfSmallSide() const { return std::clamp((gridPages.icon-2*(gridPages.icon/9)-2*(gridPages.icon/18))/3,8,DockImages::keptSide); }
+int App::shelfSmallSide() const { return std::clamp((launcherUi.gridPages.icon-2*(launcherUi.gridPages.icon/9)-2*(launcherUi.gridPages.icon/18))/3,8,DockImages::keptSide); }
 // Room for the icons of four to five pages at the size of a tile: 3 MB at 100 %, 10 MB from 180 % on.
 size_t App::shelfBudget() const { return shelfRoom*shelfTileSide()*shelfTileSide()*4; }
 
@@ -1072,11 +1072,11 @@ size_t App::shelfBudget() const { return shelfRoom*shelfTileSide()*shelfTileSide
 std::vector<launcher::IconShelf::Want> App::shelfWants(size_t first,size_t last) const {
     std::vector<launcher::IconShelf::Want> wants;
     const int tileSide=shelfTileSide(),smallSide=shelfSmallSide();
-    for(auto at=first;at<last&&at<gridMatches.size();++at){
-        const auto& item=gridMatches[at];
+    for(auto at=first;at<last&&at<launcherUi.gridMatches.size();++at){
+        const auto& item=launcherUi.gridMatches[at];
         if(item.kind==AppKind::settings||item.kind==AppKind::plugin)continue; // They are drawn as symbols.
         if(item.kind!=AppKind::folder)wants.push_back({item.target,tileSide});
-        else if(const auto group=gridFolderIcons.find(item.target);group!=gridFolderIcons.end())
+        else if(const auto group=launcherUi.gridFolderIcons.find(item.target);group!=launcherUi.gridFolderIcons.end())
             for(const auto& target:group->second)wants.push_back({target,smallSide});
     }
     return wants;
@@ -1104,21 +1104,21 @@ void App::shelveLauncherIcons(const std::vector<std::wstring>& targets) {
     }
     const int side=shelfTileSide();
     const auto budget=shelfBudget();
-    for(const auto& [target,picture]:taken)launcherShelf.put(target,picture,side,budget);
+    for(const auto& [target,picture]:taken)launcherUi.shelf.put(target,picture,side,budget);
 }
 
 // The queue of the loaders takes 96 icons, and a page of folders shows more. When icons have arrived, those of
 // the page on screen that are still missing are asked for, each once (launcher::iconsToAsk).
 void App::askGridImagesLeft() {
-    if(!launcherScreen()||!gridViewport||appSearch||toolClosing)return;
-    const auto wants=shelfWants(gridFirst,gridFirst+visibleGrid.size());
+    if(!launcherScreen()||!launcherUi.gridViewport||appSearch||toolClosing)return;
+    const auto wants=shelfWants(launcherUi.gridFirst,launcherUi.gridFirst+launcherUi.visibleGrid.size());
     std::lock_guard lock(index.mutex);
     if(index.pending.size()>=96)return;
     std::vector<std::wstring> wanted;
     wanted.reserve(wants.size());
     for(const auto& want:wants)
-        if(launcherShelf.side(want.target)<want.side&&!index.images.contains(want.target))wanted.push_back(want.target);
-    const auto next=launcher::iconsToAsk(wanted,gridImagesAsked,96-index.pending.size(),[&](const std::wstring& target){
+        if(launcherUi.shelf.side(want.target)<want.side&&!index.images.contains(want.target))wanted.push_back(want.target);
+    const auto next=launcher::iconsToAsk(wanted,launcherUi.gridImagesAsked,96-index.pending.size(),[&](const std::wstring& target){
         return std::find(index.pending.begin(),index.pending.end(),target)!=index.pending.end();
     });
     if(next.empty())return;
@@ -1133,7 +1133,7 @@ void App::restLauncherIcons() {
     KillTimer(bar,launcherRestTimer);
     if(cfg.launcherStyle!=launcher::styleScreen){
         // The launcher in a window draws from the store of the app, as it always did.
-        if(!tool||toolType!=Tool::apps){launcherShelf.clear();shelfRest={};}
+        if(!tool||toolType!=Tool::apps){launcherUi.shelf.clear();launcherUi.shelfRest={};}
         return;
     }
     // Not while a window draws them. Its closing asks again (closeLauncherScreen).
@@ -1143,7 +1143,7 @@ void App::restLauncherIcons() {
     if(index.imagesPosted||!index.arrived.empty()||!index.pending.empty()){
         // Loaders that never answer must not keep a timer running for good: the icons stay then, as they
         // always did, until the launcher has been closed once more.
-        const bool again=++launcherRestTries<=launcherRestMost;
+        const bool again=++launcherUi.restTries<=launcherRestMost;
         lock.unlock();
         if(again)SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
         return;
@@ -1153,27 +1153,27 @@ void App::restLauncherIcons() {
     const auto known=[&](const std::wstring& target){return own.contains(target);};
     // What a search and the Dock have shown besides the apps of the menu is let go, as it always was after the
     // launcher. While that has not been opened, only its own icons are here (loadLauncherAhead), and the others stay.
-    if(launcherOpened){
+    if(launcherUi.opened){
         std::erase_if(index.images,[&](const auto& image){return !known(image.first);});
         std::erase_if(index.cachedOrder,[&](const auto& target){return !known(target);});
     }
-    launcherShelf.retain(known,shelfRest.first);
+    launcherUi.shelf.retain(known,launcherUi.shelfRest.first);
     std::vector<std::pair<std::wstring,launcher::IconShelf::Picture>> late;
     auto next=index.images.begin();
-    while(shelfRest.side&&next!=index.images.end()&&late.size()<launcherRestPart){
+    while(launcherUi.shelfRest.side&&next!=index.images.end()&&late.size()<launcherRestPart){
         if(!known(next->first)){++next;continue;}
         auto image=index.images.extract(next++);
         std::erase(index.cachedOrder,image.key());
         late.emplace_back(std::move(image.key()),std::move(image.mapped()));
     }
-    bool more=shelfRest.side&&std::any_of(next,index.images.end(),[&](const auto& image){return known(image.first);});
-    if(!more&&launcherOpened){
+    bool more=launcherUi.shelfRest.side&&std::any_of(next,index.images.end(),[&](const auto& image){return known(image.first);});
+    if(!more&&launcherUi.opened){
         index.images.clear();
         index.cachedOrder.clear();
     }
     lock.unlock();
-    for(const auto& [target,picture]:late)launcherShelf.put(target,picture,shelfRest.side,shelfRest.budget);
-    if(!more)more=!launcherShelf.rest(shelfRest.first,shelfRest.budget,launcherRestPart);
+    for(const auto& [target,picture]:late)launcherUi.shelf.put(target,picture,launcherUi.shelfRest.side,launcherUi.shelfRest.budget);
+    if(!more)more=!launcherUi.shelf.rest(launcherUi.shelfRest.first,launcherUi.shelfRest.budget,launcherRestPart);
     if(more)SetTimer(bar,launcherRestTimer,launcherRestStep,nullptr);
 }
 
@@ -1182,16 +1182,16 @@ void App::restLauncherIcons() {
 // could read them, and they are left as the closing of a launcher leaves them.
 std::vector<launcher::IconShelf::Want> App::firstScreenWants() {
     const auto type=std::exchange(toolType,Tool::apps);
-    const bool covers=std::exchange(launcherFull,true);
-    gridFilter=launcher::Filter::all;
-    gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);
+    const bool covers=std::exchange(launcherUi.full,true);
+    launcherUi.gridFilter=launcher::Filter::all;
+    launcherUi.gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);
     collectGridMatches({});
-    gridPages=measureRootPages(launcherContent());
-    shelfRest={shelfWants(0,gridPages.perPage()),shelfTileSide(),shelfBudget()};
-    auto wants=shelfWants(0,2*gridPages.perPage());
-    gridMatches.clear();gridSections.clear();gridFolderIcons.clear();
-    gridPages={};
-    launcherFull=covers;
+    launcherUi.gridPages=measureRootPages(launcherContent());
+    launcherUi.shelfRest={shelfWants(0,launcherUi.gridPages.perPage()),shelfTileSide(),shelfBudget()};
+    auto wants=shelfWants(0,2*launcherUi.gridPages.perPage());
+    launcherUi.gridMatches.clear();launcherUi.gridSections.clear();launcherUi.gridFolderIcons.clear();
+    launcherUi.gridPages={};
+    launcherUi.full=covers;
     toolType=type;
     return wants;
 }
@@ -1202,8 +1202,8 @@ std::vector<launcher::IconShelf::Want> App::firstScreenWants() {
 void App::loadLauncherAhead() {
     KillTimer(bar,launcherAheadTimer);
     // The launcher in a window draws from the store of the app, which stays as it is.
-    if(launcherAhead.over()||safe||exiting||cfg.launcherStyle!=launcher::styleScreen)return;
-    if(tool){launcherAhead.forget();return;} // Its closing goes on with this.
+    if(launcherUi.ahead.over()||safe||exiting||cfg.launcherStyle!=launcher::styleScreen)return;
+    if(tool){launcherUi.ahead.forget();return;} // Its closing goes on with this.
     bool arriving;
     size_t waiting,reading,there;
     {
@@ -1214,23 +1214,23 @@ void App::loadLauncherAhead() {
         reading=index.loading.size();
         there=index.images.size();
     }
-    launcherAhead.look(waiting+reading+(arriving?1:0),there);
-    if(launcherAhead.over()){
+    launcherUi.ahead.look(waiting+reading+(arriving?1:0),there);
+    if(launcherUi.ahead.over()){
         if(dataProfile()==DataProfile::development)
-            log(L"Launcher icons ahead: "+std::to_wstring(launcherAhead.asked())+L" asked for after those of the start");
-        if(shelfRest.side){launcherRestTries=0;restLauncherIcons();}
+            log(L"Launcher icons ahead: "+std::to_wstring(launcherUi.ahead.asked())+L" asked for after those of the start");
+        if(launcherUi.shelfRest.side){launcherUi.restTries=0;restLauncherIcons();}
         return;
     }
     if(!waiting){
-        if(!launcherAhead.planned())launcherAhead.plan(firstScreenWants(),shelfRoom);
-        if(!arriving&&there>=launcherRestPart){launcherRestTries=0;restLauncherIcons();}
+        if(!launcherUi.ahead.planned())launcherUi.ahead.plan(firstScreenWants(),shelfRoom);
+        if(!arriving&&there>=launcherRestPart){launcherUi.restTries=0;restLauncherIcons();}
         std::lock_guard lock(index.mutex);
         const auto has=[&](const launcher::IconShelf::Want& want){
-            return launcherShelf.side(want.target)>=want.side||index.images.contains(want.target)||
+            return launcherUi.shelf.side(want.target)>=want.side||index.images.contains(want.target)||
                 std::find(index.loading.begin(),index.loading.end(),want.target)!=index.loading.end();
         };
         if(reading<launcherAheadMost)
-            for(auto& target:launcherAhead.next(launcherAheadMost-reading,has))index.pending.push_back(std::move(target));
+            for(auto& target:launcherUi.ahead.next(launcherAheadMost-reading,has))index.pending.push_back(std::move(target));
         index.work.notify_all();
     }
     SetTimer(bar,launcherAheadTimer,launcherAheadStep,nullptr);
@@ -1239,13 +1239,13 @@ void App::loadLauncherAhead() {
 // Icons at the size of the pages have been loaded. Each takes the place of the smaller one on the shelf, and is
 // there when the launcher opens again.
 void App::showSharpIcons() {
-    auto loaded=sharpIcons.take();
-    if(!launcherScreen()||!gridViewport)return;
+    auto loaded=launcherUi.sharpIcons.take();
+    if(!launcherScreen()||!launcherUi.gridViewport)return;
     std::vector<std::wstring> sharper;
     for(auto& icon:loaded){
         // Compared with the size as the loader counts it: above its largest, an icon comes at the largest.
-        if(!icon.image.pixels||icon.side!=launcher::SharpIcons::sideFor(gridPages.icon))continue;
-        launcherShelf.put(icon.target,std::make_shared<const DockImages::Image>(std::move(icon.image)),icon.side,shelfBudget());
+        if(!icon.image.pixels||icon.side!=launcher::SharpIcons::sideFor(launcherUi.gridPages.icon))continue;
+        launcherUi.shelf.put(icon.target,std::make_shared<const DockImages::Image>(std::move(icon.image)),icon.side,shelfBudget());
         sharper.push_back(icon.target);
     }
     if(!sharper.empty())showGridImages(sharper);
@@ -1255,25 +1255,25 @@ void App::showSharpIcons() {
 // first turn to them starts at once. A few tiles for each tick of the timer, which stops when all are there.
 void App::warmScreenTiles() {
     constexpr int budget=screenWarmPause/2; // Milliseconds for one tick: half of the time stays free for input.
-    const bool wanted=launcherScreen()&&gridViewport&&!toolClosing&&!appSearch&&!gridMatches.empty();
+    const bool wanted=launcherScreen()&&launcherUi.gridViewport&&!toolClosing&&!appSearch&&!launcherUi.gridMatches.empty();
     if(!wanted){KillTimer(bar,screenWarmTimer);return;}
-    if(launcherStarted||screenMoving()||screenPress.held)return; // Later: now every millisecond belongs to the movement.
+    if(launcherUi.started||screenMoving()||launcherUi.screenPress.held)return; // Later: now every millisecond belongs to the movement.
     const auto since=std::chrono::steady_clock::now();
-    if(gridTooltip&&!gridButtons.empty()){
-        screenTileTooltips.sync(gridTooltip,gridViewport);
-        while(screenTileTooltips.nextSlot<gridButtons.size()){
-            const auto tile=gridButtons[screenTileTooltips.nextSlot++];
-            if(!screenTileTooltips.has(tile))screenTileTooltips.registerTile(gridTooltip,gridViewport,tile);
+    if(launcherUi.gridTooltip&&!launcherUi.gridButtons.empty()){
+        screenTileTooltips.sync(launcherUi.gridTooltip,launcherUi.gridViewport);
+        while(screenTileTooltips.nextSlot<launcherUi.gridButtons.size()){
+            const auto tile=launcherUi.gridButtons[screenTileTooltips.nextSlot++];
+            if(!screenTileTooltips.has(tile))screenTileTooltips.registerTile(launcherUi.gridTooltip,launcherUi.gridViewport,tile);
             const std::chrono::duration<double,std::milli> spent=std::chrono::steady_clock::now()-since;
             if(spent.count()>=budget)return;
         }
         screenTileTooltips.settled=true;
     }
-    for(const int sheet:{gridOffset,gridOffset+1,gridOffset-1}){
-        if(sheet<0||sheet>=gridPages.pages())continue;
-        for(auto item=gridPages.first(sheet);item<gridPages.last(sheet)&&item<gridMatches.size();++item){
-            if(screenTiles.contains(gridMatches[item].target))continue;
-            if(!screenTile(gridMatches[item])){KillTimer(bar,screenWarmTimer);return;} // They cannot be made; the tiles are drawn directly.
+    for(const int sheet:{launcherUi.gridOffset,launcherUi.gridOffset+1,launcherUi.gridOffset-1}){
+        if(sheet<0||sheet>=launcherUi.gridPages.pages())continue;
+        for(auto item=launcherUi.gridPages.first(sheet);item<launcherUi.gridPages.last(sheet)&&item<launcherUi.gridMatches.size();++item){
+            if(launcherUi.screenTiles.contains(launcherUi.gridMatches[item].target))continue;
+            if(!screenTile(launcherUi.gridMatches[item])){KillTimer(bar,screenWarmTimer);return;} // They cannot be made; the tiles are drawn directly.
             const std::chrono::duration<double,std::milli> spent=std::chrono::steady_clock::now()-since;
             if(spent.count()>=budget)return;
         }
@@ -1284,11 +1284,11 @@ void App::warmScreenTiles() {
 // Copies the pictures of the tiles of a page into a picture with transparency. origin: where the grid starts in
 // it. over: the picture already shows something, which stays where a tile lets it through.
 bool App::paintScreenTiles(DWORD* pixels,int wide,int tall,int sheet,POINT origin,bool over) {
-    const int tileWidth=gridPages.tileWidth,tileHeight=gridPages.tileHeight;
-    for(auto item=gridPages.first(sheet);item<gridPages.last(sheet)&&item<gridMatches.size();++item){
-        const auto* tile=screenTile(gridMatches[item]);
+    const int tileWidth=launcherUi.gridPages.tileWidth,tileHeight=launcherUi.gridPages.tileHeight;
+    for(auto item=launcherUi.gridPages.first(sheet);item<launcherUi.gridPages.last(sheet)&&item<launcherUi.gridMatches.size();++item){
+        const auto* tile=screenTile(launcherUi.gridMatches[item]);
         if(!tile)return false;
-        const auto bounds=gridPages.bounds(item);
+        const auto bounds=launcherUi.gridPages.bounds(item);
         const int left=bounds.left+origin.x,top=bounds.top+origin.y;
         const int x0=std::max(0,left),x1=std::min(wide,left+tileWidth),y0=std::max(0,top),y1=std::min(tall,top+tileHeight);
         if(x1<=x0)continue;
@@ -1318,44 +1318,44 @@ ui::MotionStage::Paint App::screenPagePaint(int sheet) {
         std::fill_n(pixels,static_cast<size_t>(wide)*tall,DWORD{0});
         if(paintScreenTiles(pixels,wide,tall,sheet,{0,0},false))return true;
         return paintScreenIcons(pixels,wide,tall,[&](HDC dc,COLORREF){
-            for(auto item=gridPages.first(sheet);item<gridPages.last(sheet)&&item<gridMatches.size();++item)
-                drawScreenContent(dc,gridMatches[item],gridPages.bounds(item),0);
+            for(auto item=launcherUi.gridPages.first(sheet);item<launcherUi.gridPages.last(sheet)&&item<launcherUi.gridMatches.size();++item)
+                drawScreenContent(dc,launcherUi.gridMatches[item],launcherUi.gridPages.bounds(item),0);
         });
     };
 }
 
 // A picture of what the launcher shows between its field and its dots: a page of the root, or the card of the
 // open folder with its page. Nothing while a search has put both away.
-std::optional<App::ScreenPicture> App::screenPicture(int sheet) {
-    if(appSearch||!gridViewport)return std::nullopt;
-    if(gridFolders.empty()){
-        if(gridMatches.empty())return std::nullopt;
-        return ScreenPicture{gridPages.grid,screenPagePaint(sheet)};
+std::optional<ScreenPicture> App::screenPicture(int sheet) {
+    if(appSearch||!launcherUi.gridViewport)return std::nullopt;
+    if(launcherUi.gridFolders.empty()){
+        if(launcherUi.gridMatches.empty())return std::nullopt;
+        return ScreenPicture{launcherUi.gridPages.grid,screenPagePaint(sheet)};
     }
-    return ScreenPicture{screenFolder.card,[this,sheet](HDC,DWORD* pixels,int wide,int tall){
-        const auto card=screenFolder.card;
-        const POINT origin{gridPages.grid.left-card.left,gridPages.grid.top-card.top};
+    return ScreenPicture{launcherUi.screenFolder.card,[this,sheet](HDC,DWORD* pixels,int wide,int tall){
+        const auto card=launcherUi.screenFolder.card;
+        const POINT origin{launcherUi.gridPages.grid.left-card.left,launcherUi.gridPages.grid.top-card.top};
         const auto paint=[&](bool tiles){
             return paintScreenIcons(pixels,wide,tall,[&](HDC dc,COLORREF){
                 const auto colors=palette();
                 const auto moved=[&](RECT box){OffsetRect(&box,-card.left,-card.top);return box;};
                 ui::card(dc,{0,0,wide,tall},lp(ui::panelRadius),launcherBackground(),launcherEdge());
-                ui::label(dc,gridFolders.back().item.name,moved(screenFolder.title),launcherFont(bold),colors.text,
+                ui::label(dc,launcherUi.gridFolders.back().item.name,moved(launcherUi.screenFolder.title),launcherFont(bold),colors.text,
                     DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
-                auto back=moved(screenFolder.back);
+                auto back=moved(launcherUi.screenFolder.back);
                 const int glyph=lp(17);
                 ui::icon(dc,Glyph::back,symbolAt(back.left+(width(back)-glyph)/2,back.top+(height(back)-glyph)/2,glyph),colors.text);
-                if(screenDots.shown()&&!screenDots.text)for(int at=0;at<screenDots.count;++at){
-                    const auto box=moved(screenDots.box(at));
+                if(launcherUi.screenDots.shown()&&!launcherUi.screenDots.text)for(int at=0;at<launcherUi.screenDots.count;++at){
+                    const auto box=moved(launcherUi.screenDots.box(at));
                     const int size=lp(launcher::dotSize);
                     const int left=box.left+(width(box)-size)/2,top=box.top+(height(box)-size)/2;
                     ui::card(dc,{left,top,left+size,top+size},size/2,at==sheet?colors.text:
                         launcher::backdropDot(launcherBackground(),colors.text,.4));
                 }
-                if(tiles)for(auto item=gridPages.first(sheet);item<gridPages.last(sheet)&&item<gridMatches.size();++item){
-                    auto bounds=gridPages.bounds(item);
+                if(tiles)for(auto item=launcherUi.gridPages.first(sheet);item<launcherUi.gridPages.last(sheet)&&item<launcherUi.gridMatches.size();++item){
+                    auto bounds=launcherUi.gridPages.bounds(item);
                     OffsetRect(&bounds,origin.x,origin.y);
-                    drawScreenContent(dc,gridMatches[item],bounds,0);
+                    drawScreenContent(dc,launcherUi.gridMatches[item],bounds,0);
                 }
             });
         };
@@ -1366,8 +1366,8 @@ std::optional<App::ScreenPicture> App::screenPicture(int sheet) {
 
 bool App::openScreenStage() {
     if(!tool||!IsWindowVisible(tool)||!gridMotionEnabled())return false;
-    if(screenStage.active())return true;
-    if(screenStage.open(tool,toolFinal))return true;
+    if(launcherUi.screenStage.active())return true;
+    if(launcherUi.screenStage.open(tool,toolFinal))return true;
     static bool reported;
     if(!std::exchange(reported,true))log(L"Launcher motion stage unavailable; changing directly");
     return false;
@@ -1377,36 +1377,36 @@ bool App::openScreenStage() {
 
 // Every page of the strip has its picture; a page that left the strip gives its picture up.
 bool App::syncPageSlide() {
-    auto& slide=pageSlide;
+    auto& slide=launcherUi.pageSlide;
     for(auto layer=slide.layers.begin();layer!=slide.layers.end();){
         if(slide.strip.slotOf(layer->first)>=0){++layer;continue;}
-        screenStage.remove(layer->second);
+        launcherUi.screenStage.remove(layer->second);
         layer=slide.layers.erase(layer);
     }
     for(const int sheet:slide.strip.pages){
         if(std::any_of(slide.layers.begin(),slide.layers.end(),[sheet](const auto& layer){return layer.first==sheet;}))continue;
         const auto picture=screenPicture(sheet);
         // In a folder only its tiles move, inside the card.
-        const auto area=gridPages.grid;
-        const int layer=!picture?-1:screenStage.add(width(area),height(area),screenPagePaint(sheet));
+        const auto area=launcherUi.gridPages.grid;
+        const int layer=!picture?-1:launcherUi.screenStage.add(width(area),height(area),screenPagePaint(sheet));
         if(layer<0)return false;
-        if(!gridFolders.empty()&&!screenStage.clip(layer,area))return false;
+        if(!launcherUi.gridFolders.empty()&&!launcherUi.screenStage.clip(layer,area))return false;
         slide.layers.emplace_back(sheet,layer);
     }
     return true;
 }
 
 bool App::placePageSlide() {
-    const auto area=gridPages.grid;
+    const auto area=launcherUi.gridPages.grid;
     // The pages of the root pass across the whole screen; those of a folder across its card.
-    const double pitch=gridFolders.empty()?width(toolFinal):width(area);
-    for(const auto& [sheet,layer]:pageSlide.layers){
-        const int slot=pageSlide.strip.slotOf(sheet);
+    const double pitch=launcherUi.gridFolders.empty()?width(toolFinal):width(area);
+    for(const auto& [sheet,layer]:launcherUi.pageSlide.layers){
+        const int slot=launcherUi.pageSlide.strip.slotOf(sheet);
         if(slot<0)continue;
         ui::MotionStage::Pose pose;
-        pose.x=area.left+(slot-pageSlide.strip.at.position)*pitch;
+        pose.x=area.left+(slot-launcherUi.pageSlide.strip.at.position)*pitch;
         pose.y=area.top;
-        if(!screenStage.place(layer,pose))return false;
+        if(!launcherUi.screenStage.place(layer,pose))return false;
     }
     return true;
 }
@@ -1414,18 +1414,18 @@ bool App::placePageSlide() {
 // Starts the slide to a page, or turns one that is on its way. False where the pictures cannot be shown: the
 // caller then shows the page at once.
 bool App::slideGridPages(int sheet) {
-    if(appSearch||toolClosing||launcherStarted||gridMatches.empty())return false;
+    if(appSearch||toolClosing||launcherUi.started||launcherUi.gridMatches.empty())return false;
     endScreenSwap(true);
     if(!openScreenStage())return false;
-    auto& slide=pageSlide;
+    auto& slide=launcherUi.pageSlide;
     if(!slide.active){
-        slide.strip.rest(gridOffset);
+        slide.strip.rest(launcherUi.gridOffset);
         slide.clock.start(std::chrono::steady_clock::now());
         slide.active=true;
     }
     slide.strip.aim(sheet);
-    if(!syncPageSlide()||!placePageSlide()||!screenStage.commit()){endPageSlide();return false;}
-    gridBlank=true;
+    if(!syncPageSlide()||!placePageSlide()||!launcherUi.screenStage.commit()){endPageSlide();return false;}
+    launcherUi.gridBlank=true;
     scheduleFrame();
     if(!frameArmed){endPageSlide();return false;}
     return true;
@@ -1433,55 +1433,55 @@ bool App::slideGridPages(int sheet) {
 
 // The real tiles take their look back, and then the pictures above them go.
 void App::endPageSlide() {
-    if(!pageSlide.active)return;
-    pageSlide={};
-    gridBlank=false;
-    if(gridViewport)RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    if(!launcherUi.pageSlide.active)return;
+    launcherUi.pageSlide={};
+    launcherUi.gridBlank=false;
+    if(launcherUi.gridViewport)RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
     GdiFlush();
-    if(!screenSwap.active)screenStage.close();
+    if(!launcherUi.screenSwap.active)launcherUi.screenStage.close();
 }
 
 // A hand takes the pages: the ones beside the page on screen get their pictures.
 void App::holdGridPages() {
     if(!gridMotionEnabled()||!openScreenStage())return; // Without motion the release alone decides.
     endScreenSwap(true);
-    auto& slide=pageSlide;
+    auto& slide=launcherUi.pageSlide;
     // Pages that the wheel or a key had sent on their way while the button was down give their pictures back
     // first: forgotten here, they would stay on the stage under the hand.
-    for(const auto& [sheet,layer]:slide.layers)screenStage.remove(layer);
+    for(const auto& [sheet,layer]:slide.layers)launcherUi.screenStage.remove(layer);
     slide.layers.clear();
-    slide.strip.rest(gridOffset);
-    slide.strip.surround(gridPages.pages());
+    slide.strip.rest(launcherUi.gridOffset);
+    slide.strip.surround(launcherUi.gridPages.pages());
     slide.active=true;
-    if(!syncPageSlide()||!placePageSlide()||!screenStage.commit()){endPageSlide();return;}
-    gridBlank=true;
-    RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    if(!syncPageSlide()||!placePageSlide()||!launcherUi.screenStage.commit()){endPageSlide();return;}
+    launcherUi.gridBlank=true;
+    RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
 }
 
 void App::dragGridPages(int moved) {
-    auto& slide=pageSlide;
+    auto& slide=launcherUi.pageSlide;
     if(!slide.active||slide.strip.empty())return;
-    const double pitch=gridFolders.empty()?width(toolFinal):width(gridPages.grid);
-    const double at=launcher::dragPosition(screenPress.origin,moved,pitch,gridPages.pages());
+    const double pitch=launcherUi.gridFolders.empty()?width(toolFinal):width(launcherUi.gridPages.grid);
+    const double at=launcher::dragPosition(launcherUi.screenPress.origin,moved,pitch,launcherUi.gridPages.pages());
     // The strip holds pages that follow one another, so its first page gives the place of all.
     slide.strip.at.rest(at-slide.strip.pages.front());
     const int closest=slide.strip.nearest();
     if(closest==0||closest==static_cast<int>(slide.strip.pages.size())-1){
-        slide.strip.surround(gridPages.pages());
+        slide.strip.surround(launcherUi.gridPages.pages());
         if(!syncPageSlide()){endPageSlide();return;}
     }
-    if(!placePageSlide()||!screenStage.commit())endPageSlide();
+    if(!placePageSlide()||!launcherUi.screenStage.commit())endPageSlide();
 }
 
 void App::releaseGridPages(int moved,double speed) {
-    const int sheets=gridPages.pages();
-    const double pitch=gridFolders.empty()?width(toolFinal):width(gridPages.grid);
-    auto& slide=pageSlide;
+    const int sheets=launcherUi.gridPages.pages();
+    const double pitch=launcherUi.gridFolders.empty()?width(toolFinal):width(launcherUi.gridPages.grid);
+    auto& slide=launcherUi.pageSlide;
     if(!slide.active||slide.strip.empty()){
         // No pictures followed the hand: a clear pull turns one page.
         const int clear=lp(60);
         endPageSlide();
-        if(std::abs(moved)>=clear)turnGridPage(gridOffset+(moved<0?1:-1),false);
+        if(std::abs(moved)>=clear)turnGridPage(launcherUi.gridOffset+(moved<0?1:-1),false);
         return;
     }
     const double at=slide.strip.pages.front()+slide.strip.at.position;
@@ -1494,7 +1494,7 @@ void App::releaseGridPages(int moved,double speed) {
         -speed/std::max(1.,pitch),ui::motion::pageRate));
     slide.clock.start(std::chrono::steady_clock::now());
     showGridPage(target);
-    RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+    RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
     scheduleFrame();
     if(!frameArmed)endPageSlide();
 }
@@ -1503,36 +1503,36 @@ void App::releaseGridPages(int moved,double speed) {
 
 // The items of a row of the page that is shown, as places in gridMatches: the first, and the one after the last.
 std::pair<size_t,size_t> App::screenRowItems(int row) const {
-    const auto end=std::min(gridPages.last(gridOffset),gridMatches.size());
-    const auto first=gridPages.first(gridOffset)+static_cast<size_t>(row)*gridPages.columns;
-    return {std::min(first,end),std::min(first+gridPages.columns,end)};
+    const auto end=std::min(launcherUi.gridPages.last(launcherUi.gridOffset),launcherUi.gridMatches.size());
+    const auto first=launcherUi.gridPages.first(launcherUi.gridOffset)+static_cast<size_t>(row)*launcherUi.gridPages.columns;
+    return {std::min(first,end),std::min(first+launcherUi.gridPages.columns,end)};
 }
 
 // The picture of such a row, not to be seen until it is placed. -1 where it cannot be made.
 int App::addScreenRow(int row,const RECT& area) {
-    const int sheet=gridOffset,up=row*gridPages.cellHeight;
-    return screenStage.add(width(area),height(area),[this,sheet,row,up](HDC,DWORD* pixels,int wide,int high){
+    const int sheet=launcherUi.gridOffset,up=row*launcherUi.gridPages.cellHeight;
+    return launcherUi.screenStage.add(width(area),height(area),[this,sheet,row,up](HDC,DWORD* pixels,int wide,int high){
         std::fill_n(pixels,static_cast<size_t>(wide)*high,DWORD{0});
         if(paintScreenTiles(pixels,wide,high,sheet,{0,-up},false))return true;
         return paintScreenIcons(pixels,wide,high,[&](HDC dc,COLORREF){
             const auto [first,end]=screenRowItems(row);
             for(auto item=first;item<end;++item){
-                auto bounds=gridPages.bounds(item);
+                auto bounds=launcherUi.gridPages.bounds(item);
                 OffsetRect(&bounds,0,-up);
-                drawScreenContent(dc,gridMatches[item],bounds,0);
+                drawScreenContent(dc,launcherUi.gridMatches[item],bounds,0);
             }
         });
-    },{static_cast<double>(area.left),static_cast<double>(area.top+screenSwap.lift),1,1,0});
+    },{static_cast<double>(area.left),static_cast<double>(area.top+launcherUi.screenSwap.lift),1,1,0});
 }
 
 // The page that is about to arrive, a picture for each row. False where one of them cannot be made.
 bool App::addScreenRows() {
-    auto& rows=screenSwap.rows;
+    auto& rows=launcherUi.screenSwap.rows;
     for(int row=0;;++row){
         const auto [first,end]=screenRowItems(row);
         if(first==end)return !rows.empty();
-        RECT area=gridPages.grid;
-        area.top+=row*gridPages.cellHeight;area.bottom=area.top+gridPages.cellHeight;
+        RECT area=launcherUi.gridPages.grid;
+        area.top+=row*launcherUi.gridPages.cellHeight;area.bottom=area.top+launcherUi.gridPages.cellHeight;
         const int layer=addScreenRow(row,area);
         if(layer<0)return false;
         rows.push_back({layer,area});
@@ -1542,15 +1542,15 @@ bool App::addScreenRows() {
 // The picture behind the launcher arrived while the rows are on their way. The tile of a folder takes its colour
 // from it, so the rows that have one are painted again; the next frame puts them where they were.
 void App::recolorScreenRows() {
-    auto& rows=screenSwap.rows;
-    if(!screenSwap.active||screenSwap.whole)return;
+    auto& rows=launcherUi.screenSwap.rows;
+    if(!launcherUi.screenSwap.active||launcherUi.screenSwap.whole)return;
     for(size_t row=0;row<rows.size();++row){
         const auto [first,end]=screenRowItems(static_cast<int>(row));
         const auto folder=[](const AppItem& item){return item.kind==AppKind::folder;};
-        if(std::none_of(gridMatches.begin()+static_cast<ptrdiff_t>(first),gridMatches.begin()+static_cast<ptrdiff_t>(end),folder))continue;
+        if(std::none_of(launcherUi.gridMatches.begin()+static_cast<ptrdiff_t>(first),launcherUi.gridMatches.begin()+static_cast<ptrdiff_t>(end),folder))continue;
         const int layer=addScreenRow(static_cast<int>(row),rows[row].area);
         if(layer<0)continue; // It keeps the colour of the theme until it has arrived.
-        screenStage.remove(rows[row].layer);
+        launcherUi.screenStage.remove(rows[row].layer);
         rows[row].layer=layer;
     }
 }
@@ -1561,31 +1561,31 @@ bool App::leaveScreenContent(bool keep) {
     endPageSlide();
     endScreenSwap(false);
     if(!openScreenStage())return false;
-    screenSwap={};
-    if(!keep){screenSwap.prepared=true;return true;}
-    if(const auto picture=screenPicture(gridOffset)){
-        screenSwap.outArea=picture->area;
-        screenSwap.out=screenStage.add(width(picture->area),height(picture->area),picture->paint,
+    launcherUi.screenSwap={};
+    if(!keep){launcherUi.screenSwap.prepared=true;return true;}
+    if(const auto picture=screenPicture(launcherUi.gridOffset)){
+        launcherUi.screenSwap.outArea=picture->area;
+        launcherUi.screenSwap.out=launcherUi.screenStage.add(width(picture->area),height(picture->area),picture->paint,
             {static_cast<double>(picture->area.left),static_cast<double>(picture->area.top)});
-        if(screenSwap.out<0){screenStage.close();return false;}
+        if(launcherUi.screenSwap.out<0){launcherUi.screenStage.close();return false;}
     }
-    screenSwap.prepared=true;
+    launcherUi.screenSwap.prepared=true;
     return true;
 }
 
 // After the change: the picture of the new content arrives while the old one leaves. A scale other than 1 is
 // where the old one ends and where the new one starts; focus is the point that stays in place.
 void App::enterScreenContent(double outScale,double inScale,std::optional<POINT> focus,int duration,bool arrive) {
-    if(!screenSwap.prepared)return;
-    auto& swap=screenSwap;
+    if(!launcherUi.screenSwap.prepared)return;
+    auto& swap=launcherUi.screenSwap;
     // What comes up from below does so row by row.
-    if(arrive&&swap.lift&&!appSearch&&gridFolders.empty()&&!gridMatches.empty()){
+    if(arrive&&swap.lift&&!appSearch&&launcherUi.gridFolders.empty()&&!launcherUi.gridMatches.empty()){
         if(!addScreenRows()){endScreenSwap(true);return;}
-    }else if(const auto picture=arrive?screenPicture(gridOffset):std::nullopt){
+    }else if(const auto picture=arrive?screenPicture(launcherUi.gridOffset):std::nullopt){
         swap.inArea=picture->area;
         ui::MotionStage::Pose start{static_cast<double>(picture->area.left),static_cast<double>(picture->area.top)};
         start.opacity=0;
-        swap.in=screenStage.add(width(picture->area),height(picture->area),picture->paint,start);
+        swap.in=launcherUi.screenStage.add(width(picture->area),height(picture->area),picture->paint,start);
     }
     if(swap.in<0&&swap.out<0&&swap.rows.empty()){endScreenSwap(true);return;}
     swap.outScale=outScale;swap.inScale=inScale;
@@ -1595,30 +1595,30 @@ void App::enterScreenContent(double outScale,double inScale,std::optional<POINT>
     swap.clock.start(std::chrono::steady_clock::now());
     swap.prepared=false;
     swap.active=true;
-    screenVeil=true;
-    if(!placeScreenSwap(0)||!screenStage.commit()){endScreenSwap(true);return;}
+    launcherUi.screenVeil=true;
+    if(!placeScreenSwap(0)||!launcherUi.screenStage.commit()){endScreenSwap(true);return;}
     // Underneath, the new content is in place and shows nothing yet. During root arrival only the tiles in
     // gridViewport are hidden by screenVeil; the search field, backdrop and dots on tool stay unchanged.
-    const bool onlyViewport=gridFolders.empty()&&!appSearch&&swap.lift&&!swap.whole&&gridViewport!=nullptr;
+    const bool onlyViewport=launcherUi.gridFolders.empty()&&!appSearch&&swap.lift&&!swap.whole&&launcherUi.gridViewport!=nullptr;
     bool blanked=false;
-    if(onlyViewport&&IsWindowVisible(gridViewport)){
+    if(onlyViewport&&IsWindowVisible(launcherUi.gridViewport)){
         RECT area{};
-        if(GetClientRect(gridViewport,&area)&&!IsRectEmpty(&area)){
-            if(const auto dc=GetDCEx(gridViewport,nullptr,DCX_CACHE|DCX_CLIPSIBLINGS)){
-                paintLauncherUnder(dc,gridViewport,area);
-                blanked=RedrawWindow(gridViewport,nullptr,nullptr,RDW_VALIDATE|RDW_NOERASE|RDW_ALLCHILDREN)!=FALSE;
-                ReleaseDC(gridViewport,dc);
+        if(GetClientRect(launcherUi.gridViewport,&area)&&!IsRectEmpty(&area)){
+            if(const auto dc=GetDCEx(launcherUi.gridViewport,nullptr,DCX_CACHE|DCX_CLIPSIBLINGS)){
+                paintLauncherUnder(dc,launcherUi.gridViewport,area);
+                blanked=RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_VALIDATE|RDW_NOERASE|RDW_ALLCHILDREN)!=FALSE;
+                ReleaseDC(launcherUi.gridViewport,dc);
             }
         }
     }
     if(!blanked)
-        RedrawWindow(onlyViewport?gridViewport:tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        RedrawWindow(onlyViewport?launcherUi.gridViewport:tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
     scheduleFrame();
     if(!frameArmed)endScreenSwap(true);
 }
 
 bool App::placeScreenSwap(double progress) {
-    auto& swap=screenSwap;
+    auto& swap=launcherUi.screenSwap;
     const double moved=ui::motion::settle(progress),shown=ui::ease(std::min(1.,progress*1.7));
     const auto pose=[&](const RECT& area,double scale,double opacity){
         ui::MotionStage::Pose pose{static_cast<double>(area.left),static_cast<double>(area.top),scale,scale,opacity};
@@ -1626,8 +1626,8 @@ bool App::placeScreenSwap(double progress) {
         pose.anchorY=std::clamp(static_cast<double>(swap.focus.y-area.top)/std::max(1,static_cast<int>(height(area))),0.,1.);
         return pose;
     };
-    if(swap.out>=0&&!screenStage.place(swap.out,pose(swap.outArea,std::lerp(1.,swap.outScale,moved),1-shown)))return false;
-    if(swap.in>=0&&!screenStage.place(swap.in,pose(swap.inArea,std::lerp(swap.inScale,1.,moved),shown)))return false;
+    if(swap.out>=0&&!launcherUi.screenStage.place(swap.out,pose(swap.outArea,std::lerp(1.,swap.outScale,moved),1-shown)))return false;
+    if(swap.in>=0&&!launcherUi.screenStage.place(swap.in,pose(swap.inArea,std::lerp(swap.inScale,1.,moved),shown)))return false;
     const int count=static_cast<int>(swap.rows.size());
     for(int row=0;row<count;++row){
         auto& it=swap.rows[static_cast<size_t>(row)];
@@ -1643,69 +1643,69 @@ bool App::placeScreenSwap(double progress) {
             it.lift=swap.lift*(1-ui::ease(own));
             it.shown=ui::ease(std::min(1.,own*1.8));
         }
-        if(!screenStage.place(it.layer,{static_cast<double>(it.area.left),it.area.top+it.lift,1,1,it.shown}))return false;
+        if(!launcherUi.screenStage.place(it.layer,{static_cast<double>(it.area.left),it.area.top+it.lift,1,1,it.shown}))return false;
     }
     return true;
 }
 
 void App::endScreenSwap(bool repaint) {
-    const bool was=screenSwap.active||screenSwap.prepared||screenVeil;
-    const bool onlyViewport=gridFolders.empty()&&!appSearch&&screenSwap.lift&&!screenSwap.whole&&gridViewport!=nullptr;
-    screenSwap={};
-    screenVeil=false;
+    const bool was=launcherUi.screenSwap.active||launcherUi.screenSwap.prepared||launcherUi.screenVeil;
+    const bool onlyViewport=launcherUi.gridFolders.empty()&&!appSearch&&launcherUi.screenSwap.lift&&!launcherUi.screenSwap.whole&&launcherUi.gridViewport!=nullptr;
+    launcherUi.screenSwap={};
+    launcherUi.screenVeil=false;
     if(!was)return;
     if(repaint&&tool){
-        if(onlyViewport&&!visibleGrid.empty()&&IsWindowVisible(gridViewport)){
-            InvalidateRect(gridViewport,nullptr,FALSE);
+        if(onlyViewport&&!launcherUi.visibleGrid.empty()&&IsWindowVisible(launcherUi.gridViewport)){
+            InvalidateRect(launcherUi.gridViewport,nullptr,FALSE);
             paintGridPage();
-            if(GetUpdateRect(gridViewport,nullptr,FALSE))
-                RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+            if(GetUpdateRect(launcherUi.gridViewport,nullptr,FALSE))
+                RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
         }else{
-            RedrawWindow(onlyViewport?gridViewport:tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+            RedrawWindow(onlyViewport?launcherUi.gridViewport:tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
         }
         GdiFlush();
-        if(!toolClosing)traceSettled(tool,visibleGrid.size());
+        if(!toolClosing)traceSettled(tool,launcherUi.visibleGrid.size());
     }
-    if(!pageSlide.active)screenStage.close();
+    if(!launcherUi.pageSlide.active)launcherUi.screenStage.close();
 }
 
 bool App::screenMoving() const {
-    return (pageSlide.active&&!screenPress.dragging)||screenSwap.active||backdropFadeStarted.has_value();
+    return (launcherUi.pageSlide.active&&!launcherUi.screenPress.dragging)||launcherUi.screenSwap.active||launcherUi.backdropFadeStarted.has_value();
 }
 
 void App::animateScreenMotion() {
     const auto now=std::chrono::steady_clock::now();
     const double speed=motionSpeed*cfg.launcherSpeed/100.;
-    if(backdropFadeStarted){
-        const std::chrono::duration<double,std::milli> age=now-*backdropFadeStarted;
+    if(launcherUi.backdropFadeStarted){
+        const std::chrono::duration<double,std::milli> age=now-*launcherUi.backdropFadeStarted;
         const double progress=age.count()*speed/ui::motion::open;
-        if(progress>=1||!backdropFade.show(1-ui::ease(progress))){backdropFade.reset();backdropFadeStarted.reset();}
+        if(progress>=1||!launcherUi.backdropFade.show(1-ui::ease(progress))){launcherUi.backdropFade.reset();launcherUi.backdropFadeStarted.reset();}
     }
-    if(screenSwap.active){
-        const double progress=screenSwap.clock.age(now)*speed/screenSwap.duration;
+    if(launcherUi.screenSwap.active){
+        const double progress=launcherUi.screenSwap.clock.age(now)*speed/launcherUi.screenSwap.duration;
         // The launcher that closes is destroyed by its own fade, which ends at the same time.
         if(progress>=1)endScreenSwap(!toolClosing);
-        else if(!placeScreenSwap(progress)||!screenStage.commit())endScreenSwap(true);
+        else if(!placeScreenSwap(progress)||!launcherUi.screenStage.commit())endScreenSwap(true);
     }
-    if(pageSlide.active&&!screenPress.dragging){
-        auto& slide=pageSlide;
+    if(launcherUi.pageSlide.active&&!launcherUi.screenPress.dragging){
+        auto& slide=launcherUi.pageSlide;
         slide.strip.at.advance(slide.strip.target,slide.clock.step(now)*speed,ui::motion::pageRate,slideWithin);
-        if(!slide.strip.moving()||!placePageSlide()||!screenStage.commit())endPageSlide();
+        if(!slide.strip.moving()||!placePageSlide()||!launcherUi.screenStage.commit())endPageSlide();
     }
 }
 
 // Everything takes its final look at once: no further frame can be asked for, or what moved is about to change.
 void App::stopScreenMotion(bool repaint) {
-    if(screenPress.dragging)takeScreenPress(); // The pages that the hand held are put away here.
-    backdropFade.reset();backdropFadeStarted.reset();
-    if(pageSlide.active){
-        pageSlide={};
-        gridBlank=false;
-        if(repaint&&gridViewport)RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    if(launcherUi.screenPress.dragging)takeScreenPress(); // The pages that the hand held are put away here.
+    launcherUi.backdropFade.reset();launcherUi.backdropFadeStarted.reset();
+    if(launcherUi.pageSlide.active){
+        launcherUi.pageSlide={};
+        launcherUi.gridBlank=false;
+        if(repaint&&launcherUi.gridViewport)RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
     }
     endScreenSwap(repaint);
-    gridBlank=false;
-    screenStage.close();
+    launcherUi.gridBlank=false;
+    launcherUi.screenStage.close();
 }
 
 // The launcher arrives: the rows of its page come up from below, one after the other, while the window fades in
@@ -1713,7 +1713,7 @@ void App::stopScreenMotion(bool repaint) {
 void App::startScreenShow() {
     const bool tracing=dataProfile()==DataProfile::development&&!toolClosing&&tool!=nullptr;
     const auto stageStart=tracing?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
-    auto& swap=screenSwap;
+    auto& swap=launcherUi.screenSwap;
     const int lift=lp(toolClosing?ui::motion::showSink:ui::motion::showRise);
     const int duration=toolClosing?ui::motion::stageOut:ui::motion::show;
     if(swap.active&&!swap.rows.empty()){
@@ -1726,7 +1726,7 @@ void App::startScreenShow() {
     }
     stopScreenMotion(false);
     if(!leaveScreenContent(toolClosing)){
-        if(tracing)traceStage(tool,0,visibleGrid.size(),screenVeil,
+        if(tracing)traceStage(tool,0,launcherUi.visibleGrid.size(),launcherUi.screenVeil,
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-stageStart).count());
         return;
     }
@@ -1736,7 +1736,7 @@ void App::startScreenShow() {
         swap.whole=true;
     }
     enterScreenContent(1,1,std::nullopt,duration,!toolClosing);
-    if(tracing)traceStage(tool,swap.rows.size(),visibleGrid.size(),screenVeil,
+    if(tracing)traceStage(tool,swap.rows.size(),launcherUi.visibleGrid.size(),launcherUi.screenVeil,
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-stageStart).count());
 }
 
@@ -1746,7 +1746,7 @@ void App::startScreenShow() {
 // the arrival at once, and is then handled as on a launcher that is there.
 bool App::handleScreenInput(const MSG& msg) {
     if(!launcherScreen()||!tool||(msg.hwnd!=tool&&!IsChild(tool,msg.hwnd)))return false;
-    if(launcherStarted&&!toolClosing)switch(msg.message){
+    if(launcherUi.started&&!toolClosing)switch(msg.message){
     case WM_KEYDOWN:case WM_SYSKEYDOWN:case WM_CHAR:case WM_IME_STARTCOMPOSITION:case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:
     case WM_RBUTTONDOWN:case WM_MBUTTONDOWN:case WM_MOUSEWHEEL:case WM_MOUSEHWHEEL:
         finishLauncherMotion();
@@ -1758,23 +1758,23 @@ bool App::handleScreenInput(const MSG& msg) {
 // A notch of the wheel is a page, down or to the right for the next one. A stroke on a touchpad is one page
 // however many parts it sends (launcher::WheelPager).
 bool App::turnScreenWheel(const MSG& msg) {
-    if(!gridViewport||toolClosing||(msg.hwnd!=tool&&!IsChild(tool,msg.hwnd)))return false;
+    if(!launcherUi.gridViewport||toolClosing||(msg.hwnd!=tool&&!IsChild(tool,msg.hwnd)))return false;
     if(appSearch)return false; // The list of results scrolls by itself.
     const int delta=GET_WHEEL_DELTA_WPARAM(msg.wParam);
-    const int sheets=gridWheel.feed(msg.message==WM_MOUSEHWHEEL?delta:-delta,msg.time);
-    if(sheets)turnGridPage(gridOffset+sheets,true);
+    const int sheets=launcherUi.gridWheel.feed(msg.message==WM_MOUSEHWHEEL?delta:-delta,msg.time);
+    if(sheets)turnGridPage(launcherUi.gridOffset+sheets,true);
     return true;
 }
 
 void App::pressGridDot(int at) {
-    if(toolClosing||at<0||at>=screenDots.boxes())return;
-    if(!screenDots.text){turnGridPage(at,true);return;}
+    if(toolClosing||at<0||at>=launcherUi.screenDots.boxes())return;
+    if(!launcherUi.screenDots.text){turnGridPage(at,true);return;}
     // The number stands for all pages: its left half goes back, its right half on.
     POINT pointer{};
     RECT box{};
-    const bool left=at<static_cast<int>(gridDots.size())&&GetCursorPos(&pointer)&&GetWindowRect(gridDots[at],&box)&&
+    const bool left=at<static_cast<int>(launcherUi.gridDots.size())&&GetCursorPos(&pointer)&&GetWindowRect(launcherUi.gridDots[at],&box)&&
         PtInRect(&box,pointer)&&pointer.x<(box.left+box.right)/2;
-    turnGridPage(gridOffset+(left?-1:1),true);
+    turnGridPage(launcherUi.gridOffset+(left?-1:1),true);
 }
 
 // The window is about to go: nothing of the launcher on the whole screen outlives it.
@@ -1783,23 +1783,23 @@ void App::closeLauncherScreen() {
     stopScreenMotion(false);
     releaseBackdrop();
     clearScreenTiles();
-    screenTileTooltips.clearAndUnregister(gridTooltip,gridViewport);
-    sharpIcons.take();
+    screenTileTooltips.clearAndUnregister(launcherUi.gridTooltip,launcherUi.gridViewport);
+    launcherUi.sharpIcons.take();
     KillTimer(bar,screenWarmTimer);
-    if(screenLabel.face)DeleteObject(screenLabel.face);
-    screenLabel={};
-    screenTileStamp={};
+    if(launcherUi.screenLabel.face)DeleteObject(launcherUi.screenLabel.face);
+    launcherUi.screenLabel={};
+    launcherUi.screenTileStamp={};
     if(tool)RemovePropW(tool,launcherNonRude);
-    gridDots.clear();
-    screenPress={};
-    screenPressDropped=screenMenuDropped=false;
-    gridImagesAsked.clear();
+    launcherUi.gridDots.clear();
+    launcherUi.screenPress={};
+    launcherUi.screenPressDropped=launcherUi.screenMenuDropped=false;
+    launcherUi.gridImagesAsked.clear();
     // A launcher that is opened again soon finds everything as it was.
-    launcherRestTries=0;
-    if(launcherFull||launcherShelf.count())SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
-    gridWheel.reset();
-    screenKeep=SIZE_MAX;
-    gridPages={};screenFolder={};screenDots={};
-    launcherFull=false;
+    launcherUi.restTries=0;
+    if(launcherUi.full||launcherUi.shelf.count())SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
+    launcherUi.gridWheel.reset();
+    launcherUi.screenKeep=SIZE_MAX;
+    launcherUi.gridPages={};launcherUi.screenFolder={};launcherUi.screenDots={};
+    launcherUi.full=false;
 }
 }

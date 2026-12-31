@@ -149,9 +149,9 @@ bool App::contextFile(HWND button,POINT position,AppItem file) {
         GetWindowRect(button,&bounds);
         position={bounds.left,bounds.bottom};
     }
-    gridMenuOpen=true;
+    launcherUi.gridMenuOpen=true;
     const auto command=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
-    gridMenuOpen=false;
+    launcherUi.gridMenuOpen=false;
     if(!tool||toolType==Tool::settings||toolClosing)return true;
     if(command==1)launchGridApp(std::move(file));
     if(command==2&&launchTarget(folder.wstring()))closeTool();
@@ -163,11 +163,11 @@ bool App::contextLauncher(HWND button,POINT position) {
     const auto parent=GetParent(button);
     // While pictures move on the whole screen, the tiles are not the ones that are seen: no menu for them, also
     // from the keyboard. Answered as handled, or the window would be asked once more for its own menu.
-    if(launcherScreen()&&parent==gridViewport&&(pageSlide.active||screenSwap.active)){stopScreenMotion(true);return true;}
+    if(launcherScreen()&&parent==launcherUi.gridViewport&&(launcherUi.pageSlide.active||launcherUi.screenSwap.active)){stopScreenMotion(true);return true;}
     const int id=GetDlgCtrlID(button);
     const AppItem* entry=nullptr;
-    if(parent==gridViewport&&id>=gridItemId&&static_cast<size_t>(id-gridItemId)<visibleGrid.size())
-        entry=&visibleGrid[id-gridItemId];
+    if(parent==launcherUi.gridViewport&&id>=gridItemId&&static_cast<size_t>(id-gridItemId)<launcherUi.visibleGrid.size())
+        entry=&launcherUi.visibleGrid[id-gridItemId];
     else if(button==toolList&&searchVisible()&&!composingLauncherText(find)&&windowText(find)==latestSearch){
         auto row=SendMessageW(toolList,LB_GETCURSEL,0,0);
         if(position.x!=-1||position.y!=-1){
@@ -216,9 +216,9 @@ bool App::contextLauncher(HWND button,POINT position) {
         GetWindowRect(button,&bounds);
         position={bounds.left,bounds.bottom};
     }
-    gridMenuOpen=true;
+    launcherUi.gridMenuOpen=true;
     const auto command=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
-    gridMenuOpen=false;
+    launcherUi.gridMenuOpen=false;
     if(!tool||toolType==Tool::settings||toolClosing)return true;
     if(command==1)launchGridApp(app);
     if(command==4&&canBrowse)launchTarget(parentPath.wstring());

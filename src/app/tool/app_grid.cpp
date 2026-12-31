@@ -40,7 +40,7 @@ LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
     auto& app=*reinterpret_cast<App*>(context);
     RECT area{};GetClientRect(hwnd,&area);
     const int inset=app.lp(4),track=std::max(0L,area.bottom-inset*2),minimum=app.lp(32);
-    const auto thumb=app.gridLayout.thumb(track,minimum,app.gridOffset);
+    const auto thumb=app.launcherUi.gridLayout.thumb(track,minimum,app.launcherUi.gridOffset);
     switch(msg){
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{
@@ -49,37 +49,37 @@ LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
         const auto background=app.launcherBackground();
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
             ui::fill(output,area,background);
-            if(app.gridBarLevel<=0)return;
-            const int thickness=app.lp(app.gridScrollHover||app.gridThumbGrab>=0?8:6);
+            if(app.launcherUi.gridBarLevel<=0)return;
+            const int thickness=app.lp(app.launcherUi.gridScrollHover||app.launcherUi.gridThumbGrab>=0?8:6);
             const int left=(area.right-thickness)/2,top=inset+thumb.top;
-            const auto face=app.gridThumbGrab>=0?c.accent:ui::mix(background,c.quiet,app.gridScrollHover?.82:.55);
+            const auto face=app.launcherUi.gridThumbGrab>=0?c.accent:ui::mix(background,c.quiet,app.launcherUi.gridScrollHover?.82:.55);
             ui::card(output,{left,top,left+thickness,top+thumb.length},thickness/2,
-                ui::mix(background,face,ui::ease(app.gridBarLevel)));
+                ui::mix(background,face,ui::ease(app.launcherUi.gridBarLevel)));
         });
         EndPaint(hwnd,&ps);return 0;
     }
     case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:{
         const int y=GET_Y_LPARAM(l)-inset;
-        app.gridThumbGrab=y>=thumb.top&&y<thumb.top+thumb.length?y-thumb.top:thumb.length/2;
+        app.launcherUi.gridThumbGrab=y>=thumb.top&&y<thumb.top+thumb.length?y-thumb.top:thumb.length/2;
         SetCapture(hwnd);
         app.showGridBar();
-        app.scrollGrid(app.gridLayout.offsetAt(y-app.gridThumbGrab,track,minimum),false);
+        app.scrollGrid(app.launcherUi.gridLayout.offsetAt(y-app.launcherUi.gridThumbGrab,track,minimum),false);
         InvalidateRect(hwnd,nullptr,FALSE);return 0;
     }
     case WM_MOUSEMOVE:{
-        if(app.gridThumbGrab>=0)
-            app.scrollGrid(app.gridLayout.offsetAt(GET_Y_LPARAM(l)-inset-app.gridThumbGrab,track,minimum),false);
-        else if(!app.gridScrollHover){
+        if(app.launcherUi.gridThumbGrab>=0)
+            app.scrollGrid(app.launcherUi.gridLayout.offsetAt(GET_Y_LPARAM(l)-inset-app.launcherUi.gridThumbGrab,track,minimum),false);
+        else if(!app.launcherUi.gridScrollHover){
             TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};TrackMouseEvent(&tracking);
-            app.gridScrollHover=true;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);
+            app.launcherUi.gridScrollHover=true;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);
         }
         return 0;
     }
-    case WM_MOUSELEAVE:app.gridScrollHover=false;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);return 0;
+    case WM_MOUSELEAVE:app.launcherUi.gridScrollHover=false;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);return 0;
     case WM_LBUTTONUP:case WM_CANCELMODE:
         if(GetCapture()==hwnd)ReleaseCapture();
         return 0;
-    case WM_CAPTURECHANGED:app.gridThumbGrab=-1;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);return 0;
+    case WM_CAPTURECHANGED:app.launcherUi.gridThumbGrab=-1;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);return 0;
     case WM_NCDESTROY:RemoveWindowSubclass(hwnd,gridScrollSkin,key);break;
     }
     return DefSubclassProc(hwnd,msg,w,l);
@@ -87,13 +87,13 @@ LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
 
 // One colour for the whole picture behind the launcher, or that of the theme where there is none.
 COLORREF App::launcherPictureTone() const {
-    if(!launcherScreen()||!backdropPicture.pixels)return palette().base;
+    if(!launcherScreen()||!launcherUi.backdropPicture.pixels)return palette().base;
     constexpr int across=8,down=5;
     int r=0,g=0,b=0;
     for(int row=0;row<down;++row)for(int column=0;column<across;++column){
-        const auto x=static_cast<size_t>(backdropPicture.size.cx)*(2*column+1)/(2*across);
-        const auto y=static_cast<size_t>(backdropPicture.size.cy)*(2*row+1)/(2*down);
-        const auto pixel=backdropPicture.pixels[y*static_cast<size_t>(backdropPicture.size.cx)+x];
+        const auto x=static_cast<size_t>(launcherUi.backdropPicture.size.cx)*(2*column+1)/(2*across);
+        const auto y=static_cast<size_t>(launcherUi.backdropPicture.size.cy)*(2*row+1)/(2*down);
+        const auto pixel=launcherUi.backdropPicture.pixels[y*static_cast<size_t>(launcherUi.backdropPicture.size.cx)+x];
         r+=pixel>>16&255;g+=pixel>>8&255;b+=pixel&255;
     }
     constexpr int count=across*down;
@@ -103,9 +103,9 @@ COLORREF App::launcherPictureTone() const {
 // What the content lies on where it does not lie on the picture itself: the window, or a card on the picture.
 COLORREF App::launcherBackground() const {
     const auto colors=palette();
-    if(highContrast()||!launcherScreen()||!backdropPicture.pixels)return colors.base;
+    if(highContrast()||!launcherScreen()||!launcherUi.backdropPicture.pixels)return colors.base;
     const auto under=launcherPictureTone();
-    return launcher::backdropReadable(backdropTone,lightTheme()?ui::mix(under,RGB(255,255,255),launcher::cardBaseLight):
+    return launcher::backdropReadable(launcherUi.backdropTone,lightTheme()?ui::mix(under,RGB(255,255,255),launcher::cardBaseLight):
         ui::mix(ui::mix(under,colors.base,launcher::cardBase),colors.text,launcher::cardTint));
 }
 
@@ -113,7 +113,7 @@ COLORREF App::launcherBackground() const {
 COLORREF App::launcherFolderFace() const {
     const auto colors=palette();
     if(highContrast())return colors.card;
-    const bool onPicture=launcherScreen()&&gridFolders.empty()&&!searchVisible()&&backdropPicture.pixels;
+    const bool onPicture=launcherScreen()&&launcherUi.gridFolders.empty()&&!searchVisible()&&launcherUi.backdropPicture.pixels;
     if(!onPicture)return ui::mix(launcherBackground(),colors.text,.07);
     const auto under=launcherPictureTone();
     return lightTheme()?ui::mix(under,RGB(255,255,255),.6):ui::mix(under,colors.text,.12);
@@ -146,18 +146,18 @@ bool App::gridMotionEnabled() const {
 
 // The level of a control on the way to target. Without motion it is the target itself.
 double App::launcherLevel(HWND control,double target) {
-    if(!gridMotionEnabled()){launcherFades.erase(control);return target;}
-    auto found=launcherFades.find(control);
-    if(found==launcherFades.end()){
+    if(!gridMotionEnabled()){launcherUi.fades.erase(control);return target;}
+    auto found=launcherUi.fades.find(control);
+    if(found==launcherUi.fades.end()){
         if(target==launcher::restLevel)return target;
-        found=launcherFades.emplace(control,ControlFade{}).first;
+        found=launcherUi.fades.emplace(control,ControlFade{}).first;
     }
     auto& fade=found->second;
     if(fade.target!=target){
         if(fade.level==fade.target)fade.last=std::chrono::steady_clock::now();
         fade.target=target;
         scheduleFrame();
-        if(!frameArmed){launcherFades.erase(found);return target;}
+        if(!frameArmed){launcherUi.fades.erase(found);return target;}
     }
     return fade.level;
 }
@@ -173,48 +173,48 @@ void App::repaintLauncherControl(HWND control) {
 void App::beginGridFade() {
     // On the whole screen the content changes with pictures on the stage (launcher_screen.cpp).
     if(launcherScreen()){endGridFade();return;}
-    if(!gridViewport||toolClosing||launcherStarted||!IsWindowVisible(gridViewport)||!gridMotionEnabled()){
+    if(!launcherUi.gridViewport||toolClosing||launcherUi.started||!IsWindowVisible(launcherUi.gridViewport)||!gridMotionEnabled()){
         endGridFade();return;
     }
-    if(!gridFade.capture(gridViewport,0)||!gridFade.show(1)){
+    if(!launcherUi.gridFade.capture(launcherUi.gridViewport,0)||!launcherUi.gridFade.show(1)){
         static bool reported;
         if(!std::exchange(reported,true))log(L"Launcher transition image unavailable; changing directly");
         endGridFade();return;
     }
-    gridFadeStarted.reset();
+    launcherUi.gridFadeStarted.reset();
     scheduleFrame();
     if(!frameArmed)endGridFade();
 }
 
 void App::endGridFade() {
-    gridFade.reset();
-    gridFadeStarted.reset();
+    launcherUi.gridFade.reset();
+    launcherUi.gridFadeStarted.reset();
 }
 
 void App::showGridBar() {
-    if(!gridScroll)return;
+    if(!launcherUi.gridScroll)return;
     KillTimer(bar,gridBarTimer);
     // Where the timer cannot be set the bar stays, which is how it was before it learned to hide.
-    if(!gridBarStays&&!gridScrollHover&&gridThumbGrab<0)SetTimer(bar,gridBarTimer,launcher::scrollBarHoldMs,nullptr);
+    if(!launcherUi.gridBarStays&&!launcherUi.gridScrollHover&&launcherUi.gridThumbGrab<0)SetTimer(bar,gridBarTimer,launcher::scrollBarHoldMs,nullptr);
     fadeGridBar(1);
 }
 
 void App::fadeGridBar(double target) {
-    if(!gridScroll)return;
-    if(gridBarLevel==gridBarTarget)gridBarFrame=std::chrono::steady_clock::now();
-    gridBarTarget=target;
-    if(gridBarLevel==target)return;
+    if(!launcherUi.gridScroll)return;
+    if(launcherUi.gridBarLevel==launcherUi.gridBarTarget)launcherUi.gridBarFrame=std::chrono::steady_clock::now();
+    launcherUi.gridBarTarget=target;
+    if(launcherUi.gridBarLevel==target)return;
     if(gridMotionEnabled()){
         scheduleFrame();
         if(frameArmed)return;
     }
-    gridBarLevel=target;
-    InvalidateRect(gridScroll,nullptr,FALSE);
+    launcherUi.gridBarLevel=target;
+    InvalidateRect(launcherUi.gridScroll,nullptr,FALSE);
 }
 
 bool App::launcherFading() const {
-    return screenMoving()||gridFade.active()||gridBarLevel!=gridBarTarget||
-        std::any_of(launcherFades.begin(),launcherFades.end(),
+    return screenMoving()||launcherUi.gridFade.active()||launcherUi.gridBarLevel!=launcherUi.gridBarTarget||
+        std::any_of(launcherUi.fades.begin(),launcherUi.fades.end(),
             [](const auto& entry){return entry.second.level!=entry.second.target;});
 }
 
@@ -223,34 +223,34 @@ void App::animateLauncherFades() {
     animateScreenMotion();
     const auto now=std::chrono::steady_clock::now();
     const double speed=motionSpeed*cfg.launcherSpeed/100.;
-    for(auto entry=launcherFades.begin();entry!=launcherFades.end();){
+    for(auto entry=launcherUi.fades.begin();entry!=launcherUi.fades.end();){
         auto& fade=entry->second;
         if(fade.level!=fade.target){
             const std::chrono::duration<double,std::milli> age=now-std::exchange(fade.last,now);
             fade.level=launcher::approach(fade.level,fade.target,age.count()*speed);
             repaintLauncherControl(entry->first);
         }
-        if(fade.level==launcher::restLevel&&fade.target==launcher::restLevel)entry=launcherFades.erase(entry);
+        if(fade.level==launcher::restLevel&&fade.target==launcher::restLevel)entry=launcherUi.fades.erase(entry);
         else ++entry;
     }
-    if(gridBarLevel!=gridBarTarget){
-        const std::chrono::duration<double,std::milli> age=now-std::exchange(gridBarFrame,now);
-        gridBarLevel=launcher::fadeBar(gridBarLevel,gridBarTarget,age.count()*speed);
-        if(gridScroll)InvalidateRect(gridScroll,nullptr,FALSE);
+    if(launcherUi.gridBarLevel!=launcherUi.gridBarTarget){
+        const std::chrono::duration<double,std::milli> age=now-std::exchange(launcherUi.gridBarFrame,now);
+        launcherUi.gridBarLevel=launcher::fadeBar(launcherUi.gridBarLevel,launcherUi.gridBarTarget,age.count()*speed);
+        if(launcherUi.gridScroll)InvalidateRect(launcherUi.gridScroll,nullptr,FALSE);
     }
-    if(!gridFade.active())return;
-    if(!gridFadeStarted){
+    if(!launcherUi.gridFade.active())return;
+    if(!launcherUi.gridFadeStarted){
         // The new list is painted under the image before any of it shows through.
-        RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
         GdiFlush();
-        gridFadeStarted=std::chrono::steady_clock::now();
-        gridFadeOffset=gridOffset;
+        launcherUi.gridFadeStarted=std::chrono::steady_clock::now();
+        launcherUi.gridFadeOffset=launcherUi.gridOffset;
         return;
     }
-    const std::chrono::duration<double,std::milli> age=now-*gridFadeStarted;
+    const std::chrono::duration<double,std::milli> age=now-*launcherUi.gridFadeStarted;
     const double progress=age.count()*speed/launcher::contentMs;
     // A list that scrolls on would move under a picture that stays.
-    if(progress>=1||gridOffset!=gridFadeOffset||!gridFade.show(1-ui::ease(progress)))endGridFade();
+    if(progress>=1||launcherUi.gridOffset!=launcherUi.gridFadeOffset||!launcherUi.gridFade.show(1-ui::ease(progress)))endGridFade();
 }
 
 // Where no further frame can be asked for, everything takes its final look at once.
@@ -258,26 +258,26 @@ void App::finishLauncherFades() {
     // This is also where every frame ends after which nothing moves any more. Pages that a hand holds need no
     // frame: they follow the mouse and stay. Stopped here, a drag lost its pictures as soon as anything else
     // in the app, the fade of a button under the pointer for one, had finished moving.
-    if(screenPress.dragging){backdropFade.reset();backdropFadeStarted.reset();}
+    if(launcherUi.screenPress.dragging){launcherUi.backdropFade.reset();launcherUi.backdropFadeStarted.reset();}
     else stopScreenMotion(true);
-    for(auto& [control,fade]:launcherFades){
+    for(auto& [control,fade]:launcherUi.fades){
         if(fade.level==fade.target)continue;
         fade.level=fade.target;
         repaintLauncherControl(control);
     }
-    if(gridBarLevel!=gridBarTarget){
-        gridBarLevel=gridBarTarget;
-        if(gridScroll)InvalidateRect(gridScroll,nullptr,FALSE);
+    if(launcherUi.gridBarLevel!=launcherUi.gridBarTarget){
+        launcherUi.gridBarLevel=launcherUi.gridBarTarget;
+        if(launcherUi.gridScroll)InvalidateRect(launcherUi.gridScroll,nullptr,FALSE);
     }
     endGridFade();
 }
 
 void App::stopLauncherFades() {
     stopScreenMotion(false);
-    launcherFades.clear();
+    launcherUi.fades.clear();
     endGridFade();
     KillTimer(bar,gridBarTimer);
-    gridBarLevel=gridBarTarget=0;
+    launcherUi.gridBarLevel=launcherUi.gridBarTarget=0;
 }
 
 void App::buildSearchField() {
@@ -290,7 +290,7 @@ void App::buildSearchField() {
         }
         return control;
     };
-    if(toolType==Tool::apps)add(backTip,gridBackId,!gridFolders.empty());
+    if(toolType==Tool::apps)add(backTip,gridBackId,!launcherUi.gridFolders.empty());
     find=child(tool,L"EDIT",L"",setting+90,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     if(find){
         toolChildren.push_back(find);
@@ -313,11 +313,11 @@ void App::buildSearchField() {
         if(!launcherScreen())add(cfg.launcherList?gridTip:listTip,gridModeId,!searchVisible());
     }
 
-    gridTooltip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_NOPREFIX,
+    launcherUi.gridTooltip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_NOPREFIX,
         CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,tool,nullptr,instance(),nullptr);
-    if(gridTooltip){
-        toolChildren.push_back(gridTooltip);
-        SendMessageW(gridTooltip,TTM_SETMAXTIPWIDTH,0,lp(310));
+    if(launcherUi.gridTooltip){
+        toolChildren.push_back(launcherUi.gridTooltip);
+        SendMessageW(launcherUi.gridTooltip,TTM_SETMAXTIPWIDTH,0,lp(310));
         // The actions show an icon only, so each says what it does.
         const std::array<std::pair<int,const wchar_t*>,4> tips{{{gridBackId,backTip},{gridClearId,clearTip},
             {gridOptionsId,optionsTip},{gridModeId,cfg.launcherList?gridTip:listTip}}};
@@ -327,16 +327,16 @@ void App::buildSearchField() {
             tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
             tip.hwnd=tool;tip.uId=reinterpret_cast<UINT_PTR>(GetDlgItem(tool,id));
             tip.lpszText=const_cast<wchar_t*>(text);
-            SendMessageW(gridTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
+            SendMessageW(launcherUi.gridTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
         }
     }
 }
 
 void App::buildLauncher() {
     buildSearchField();
-    gridViewport=CreateWindowExW(WS_EX_CONTROLPARENT,launcherViewportClass,L"アプリ一覧",
+    launcherUi.gridViewport=CreateWindowExW(WS_EX_CONTROLPARENT,launcherViewportClass,L"アプリ一覧",
         WS_CHILD|WS_CLIPCHILDREN,0,0,1,1,tool,nullptr,instance(),this);
-    if(gridViewport)toolChildren.push_back(gridViewport);
+    if(launcherUi.gridViewport)toolChildren.push_back(launcherUi.gridViewport);
     if(launcherScreen()){
         indexApps();
         fillResults();
@@ -344,17 +344,17 @@ void App::buildLauncher() {
     }
     // Headings come before the tiles in the viewport and stay until the launcher closes.
     for(const int kind:{launcher::sectionPinned,launcher::sectionRecent,launcher::sectionFrequent,launcher::sectionAll}){
-        if(!gridViewport)break;
+        if(!launcherUi.gridViewport)break;
         const auto control=CreateWindowExW(0,L"BUTTON",sectionNames[kind],WS_CHILD|BS_OWNERDRAW|BS_NOTIFY|WS_TABSTOP,
-            0,0,1,1,gridViewport,reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridSectionId+kind)),instance(),nullptr);
+            0,0,1,1,launcherUi.gridViewport,reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridSectionId+kind)),instance(),nullptr);
         if(control)SetWindowSubclass(control,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
-        gridHeadings[kind]=control;
+        launcherUi.gridHeadings[kind]=control;
     }
-    gridScroll=child(tool,L"SCROLLBAR",L"アプリ一覧のスクロール",gridScrollId,0,0,1,1,SBS_VERT,false);
-    gridThumbGrab=-1;gridScrollHover=false;
-    if(gridScroll){
-        toolChildren.push_back(gridScroll);
-        SetWindowSubclass(gridScroll,gridScrollSkin,1,reinterpret_cast<DWORD_PTR>(this));
+    launcherUi.gridScroll=child(tool,L"SCROLLBAR",L"アプリ一覧のスクロール",gridScrollId,0,0,1,1,SBS_VERT,false);
+    launcherUi.gridThumbGrab=-1;launcherUi.gridScrollHover=false;
+    if(launcherUi.gridScroll){
+        toolChildren.push_back(launcherUi.gridScroll);
+        SetWindowSubclass(launcherUi.gridScroll,gridScrollSkin,1,reinterpret_cast<DWORD_PTR>(this));
     }
     if(!toolList)buildSearchList();
     indexApps();
@@ -363,18 +363,18 @@ void App::buildLauncher() {
     DWORD dynamic=1,size=sizeof(dynamic);
     RegGetValueW(HKEY_CURRENT_USER,L"Control Panel\\Accessibility",L"DynamicScrollbars",RRF_RT_REG_DWORD,
         nullptr,&dynamic,&size);
-    gridBarStays=!dynamic||highContrast();
+    launcherUi.gridBarStays=!dynamic||highContrast();
     // It shows when the launcher opens, so that a longer list can be seen to be longer.
-    gridBarLevel=gridBarTarget=1;
+    launcherUi.gridBarLevel=launcherUi.gridBarTarget=1;
     showGridBar();
 }
 
 std::wstring App::launcherCaption() const {
-    std::wstring caption=!gridFolders.empty()?gridFolders.back().item.name:
-        gridFilter!=launcher::Filter::all?filters[static_cast<size_t>(gridFilter)]:L"";
-    if(gridOrder!=launcher::Order::name){
+    std::wstring caption=!launcherUi.gridFolders.empty()?launcherUi.gridFolders.back().item.name:
+        launcherUi.gridFilter!=launcher::Filter::all?filters[static_cast<size_t>(launcherUi.gridFilter)]:L"";
+    if(launcherUi.gridOrder!=launcher::Order::name){
         if(!caption.empty())caption+=L"  ·  ";
-        caption+=orders[static_cast<size_t>(gridOrder)];
+        caption+=orders[static_cast<size_t>(launcherUi.gridOrder)];
     }
     return caption;
 }
@@ -384,7 +384,7 @@ launcher::Chrome App::launcherChrome() const {
         return launcher::measureScreen(launcherContent(),static_cast<int>(launcherScale()),!screenCaption().empty(),1).chrome;
     RECT area{};GetClientRect(tool,&area);
     return launcher::measureChrome(width(area),height(area),static_cast<int>(launcherScale()),
-        !gridFolders.empty(),toolType==Tool::apps&&!launcherCaption().empty(),searchVisible(),toolType==Tool::search);
+        !launcherUi.gridFolders.empty(),toolType==Tool::apps&&!launcherCaption().empty(),searchVisible(),toolType==Tool::search);
 }
 
 // The room for the scroll bar beside the list, and the width that is left for the columns.
@@ -408,7 +408,7 @@ void App::positionLauncherHeader() {
     const auto placeIn=[&](int id,const RECT& box,bool show=true){
         place(byId(id),box.left,box.top,width(box),height(box),show);
     };
-    if(!launcherScreen())placeIn(gridBackId,chrome.back,!gridFolders.empty());
+    if(!launcherScreen())placeIn(gridBackId,chrome.back,!launcherUi.gridFolders.empty());
     TEXTMETRICW text{};
     if(const auto dc=GetDC(find)){
         const auto old=SelectObject(dc,launcherFont(editFont));
@@ -419,8 +419,8 @@ void App::positionLauncherHeader() {
     const int editHeight=std::max(lp(18),static_cast<int>(text.tmHeight));
     place(find,chrome.editLeft,chrome.field.top+(height(chrome.field)-editHeight)/2,
         chrome.editRight-chrome.editLeft,editHeight);
-    const auto scope=!gridFolders.empty()?gridFolders.back().item.name:
-        gridFilter!=launcher::Filter::all?std::wstring(filters[static_cast<size_t>(gridFilter)]):std::wstring{};
+    const auto scope=!launcherUi.gridFolders.empty()?launcherUi.gridFolders.back().item.name:
+        launcherUi.gridFilter!=launcher::Filter::all?std::wstring(filters[static_cast<size_t>(launcherUi.gridFilter)]):std::wstring{};
     const auto cue=scope.empty()?std::wstring(L"アプリ・設定・ファイルを検索"):L"「"+scope+L"」内を検索";
     const bool plain=!searchVisible()&&(!launcherScreen()||latestSearch.empty()); // There both buttons share a place.
     const bool toolShown=tool&&IsWindowVisible(tool)!=FALSE;
@@ -445,17 +445,17 @@ void App::positionLauncherHeader() {
     const auto mode=cfg.launcherList?gridTip:listTip;
     if(const auto button=byId(gridModeId);button&&windowText(button)!=mode){
         SetWindowTextW(button,mode);
-        if(gridTooltip){
+        if(launcherUi.gridTooltip){
             TTTOOLINFOW tip{sizeof(tip)};
             tip.uFlags=TTF_IDISHWND;tip.hwnd=tool;tip.uId=reinterpret_cast<UINT_PTR>(button);
             tip.lpszText=const_cast<wchar_t*>(mode);
-            SendMessageW(gridTooltip,TTM_UPDATETIPTEXTW,0,reinterpret_cast<LPARAM>(&tip));
+            SendMessageW(launcherUi.gridTooltip,TTM_UPDATETIPTEXTW,0,reinterpret_cast<LPARAM>(&tip));
         }
     }
 }
 
 void App::positionGrid() {
-    if(!gridViewport||!find)return;
+    if(!launcherUi.gridViewport||!find)return;
     if(launcherScreen()){positionScreen();return;}
     positionLauncherHeader();
     const auto chrome=launcherChrome();
@@ -473,65 +473,65 @@ void App::positionGrid() {
     const int viewportWidth=gridViewportWidth();
     const int right=chrome.mode.right;
     const int rowHeight=lp(cfg.launcherList?std::max(listHeight,cfg.launcherIcon+14):std::max(gridHeight,cfg.launcherIcon+53));
-    gridLayout=launcher::measure(viewportWidth,viewportHeight,lp(launcher::tileWidths[cfg.launcherDensity]),rowHeight,
-        gridMatches.size(),cfg.launcherList);
-    for(const auto& section:gridSections)
-        gridLayout.sections.push_back({section.first,section.count,gridHeadingHeight(section),
+    launcherUi.gridLayout=launcher::measure(viewportWidth,viewportHeight,lp(launcher::tileWidths[cfg.launcherDensity]),rowHeight,
+        launcherUi.gridMatches.size(),cfg.launcherList);
+    for(const auto& section:launcherUi.gridSections)
+        launcherUi.gridLayout.sections.push_back({section.first,section.count,gridHeadingHeight(section),
             section.kind==launcher::sectionRecent&&!cfg.launcherList?gridRecentColumns():0,
             section.kind==launcher::sectionRecent&&!cfg.launcherList?lp(55):0});
-    place(gridViewport,left,viewportTop,viewportWidth,viewportHeight);
-    place(gridScroll,right-gutter,viewportTop,gutter,viewportHeight,gridLayout.maximum()>0);
+    place(launcherUi.gridViewport,left,viewportTop,viewportWidth,viewportHeight);
+    place(launcherUi.gridScroll,right-gutter,viewportTop,gutter,viewportHeight,launcherUi.gridLayout.maximum()>0);
     // A new tile starts with its name, in its place: showGridOffset() then has nothing left to change on it.
-    const auto first=gridLayout.first(gridOffset),last=gridLayout.last(gridOffset);
-    while(gridButtons.size()<gridLayout.poolSize()){
-        const auto slot=gridButtons.size(), item=first+slot;
+    const auto first=launcherUi.gridLayout.first(launcherUi.gridOffset),last=launcherUi.gridLayout.last(launcherUi.gridOffset);
+    while(launcherUi.gridButtons.size()<launcherUi.gridLayout.poolSize()){
+        const auto slot=launcherUi.gridButtons.size(), item=first+slot;
         const bool used=item<last;
-        const auto bounds=used?gridLayout.bounds(item,gridOffset):RECT{0,0,1,1};
-        const auto tile=CreateWindowExW(0,L"BUTTON",used?gridMatches[item].name.c_str():L"",
+        const auto bounds=used?launcherUi.gridLayout.bounds(item,launcherUi.gridOffset):RECT{0,0,1,1};
+        const auto tile=CreateWindowExW(0,L"BUTTON",used?launcherUi.gridMatches[item].name.c_str():L"",
             WS_CHILD|BS_OWNERDRAW|WS_TABSTOP|(used?WS_VISIBLE:0),bounds.left,bounds.top,width(bounds),height(bounds),
-            gridViewport,reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridItemId+static_cast<int>(slot))),instance(),nullptr);
+            launcherUi.gridViewport,reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridItemId+static_cast<int>(slot))),instance(),nullptr);
         if(!tile)break;
         SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
         SetWindowSubclass(tile,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
-        gridButtons.push_back(tile);
-        if(gridTooltip){
+        launcherUi.gridButtons.push_back(tile);
+        if(launcherUi.gridTooltip){
             TTTOOLINFOW tip{sizeof(tip)};
             tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
-            tip.hwnd=gridViewport;tip.uId=reinterpret_cast<UINT_PTR>(tile);
+            tip.hwnd=launcherUi.gridViewport;tip.uId=reinterpret_cast<UINT_PTR>(tile);
             tip.lpszText=LPSTR_TEXTCALLBACKW;
-            SendMessageW(gridTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
+            SendMessageW(launcherUi.gridTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
         }
     }
-    scrollGrid(gridOffset,false);
-    gridPictures.clear();
+    scrollGrid(launcherUi.gridOffset,false);
+    launcherUi.gridPictures.clear();
     // showGridOffset() repaints only the tiles whose item changed. Here their size may have changed as well.
-    RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+    RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
     InvalidateRect(tool,nullptr,FALSE);
 }
 
 void App::filterGrid() {
-    if(!gridViewport||!find||appSearch)return; // The search shows its results in its own list.
+    if(!launcherUi.gridViewport||!find||appSearch)return; // The search shows its results in its own list.
     collectGridMatches({});
-    gridBindingsDirty=true;
+    launcherUi.gridBindingsDirty=true;
     positionGrid();
 }
 
 // Puts the apps and folders of the folder and filter on screen into gridMatches: all of them, or those a query
 // finds there and below.
 void App::collectGridMatches(const std::wstring& query) {
-    const auto folder=gridFolders.empty()?std::wstring{}:gridFolders.back().item.target;
+    const auto folder=launcherUi.gridFolders.empty()?std::wstring{}:launcherUi.gridFolders.back().item.target;
     const auto prefix=folder+L"\\";
-    const bool root=folder.empty(), global=root&&(gridFilter==launcher::Filter::favorites||gridFilter==launcher::Filter::recent);
-    const bool sectioned=root&&query.empty()&&gridFilter==launcher::Filter::all&&gridOrder==launcher::Order::name;
-    const bool needRecent=gridOrder==launcher::Order::recent||(root&&gridFilter==launcher::Filter::recent);
-    const bool needFrequent=gridOrder==launcher::Order::frequent;
+    const bool root=folder.empty(), global=root&&(launcherUi.gridFilter==launcher::Filter::favorites||launcherUi.gridFilter==launcher::Filter::recent);
+    const bool sectioned=root&&query.empty()&&launcherUi.gridFilter==launcher::Filter::all&&launcherUi.gridOrder==launcher::Order::name;
+    const bool needRecent=launcherUi.gridOrder==launcher::Order::recent||(root&&launcherUi.gridFilter==launcher::Filter::recent);
+    const bool needFrequent=launcherUi.gridOrder==launcher::Order::frequent;
     const bool needUsage=needRecent||needFrequent||(sectioned&&!launcherScreen()&&(cfg.launcherRecent||cfg.launcherFrequent));
-    if(needUsage&&!launcherUsesRead&&!safe){
-        launcherUses=loadLauncherUsage(dataPath());
-        launcherUsesRead=true;
+    if(needUsage&&!launcherUi.usesRead&&!safe){
+        launcherUi.uses=loadLauncherUsage(dataPath());
+        launcherUi.usesRead=true;
     }
     const auto recents=needRecent?recentTargets():std::vector<std::wstring>{};
-    const auto frequents=needFrequent?frequentTargets(launcherUses,1):std::vector<std::wstring>{};
+    const auto frequents=needFrequent?frequentTargets(launcherUi.uses,1):std::vector<std::wstring>{};
     const auto recentRank=[&](const AppItem& item){
         return rank(recents,[&](const auto& target){return sameTarget(item,target);});
     };
@@ -541,7 +541,7 @@ void App::collectGridMatches(const std::wstring& query) {
     const auto favoriteRank=[&](const AppItem& item){
         return rank(cfg.launcherFavorites,[&](const auto& saved){return sameTarget(item,saved);});
     };
-    gridMatches.clear();gridSections.clear();
+    launcherUi.gridMatches.clear();launcherUi.gridSections.clear();
     {
         std::lock_guard lock(index.mutex);
         indexReady=index.ready;
@@ -551,24 +551,24 @@ void App::collectGridMatches(const std::wstring& query) {
                 (item.group.size()>=prefix.size()&&equal(item.group.substr(0,prefix.size()),prefix)));
             if(!(global||inFolder||inSubfolder)||!matchesSearch(item.name,query))continue;
             if(root){
-                if(gridFilter==launcher::Filter::folders&&item.kind!=AppKind::folder)continue;
-                if(gridFilter==launcher::Filter::recent&&(item.kind!=AppKind::application||recentRank(item)==INT_MAX))continue;
-                if(gridFilter==launcher::Filter::favorites&&(item.kind!=AppKind::application||favoriteRank(item)==INT_MAX))continue;
+                if(launcherUi.gridFilter==launcher::Filter::folders&&item.kind!=AppKind::folder)continue;
+                if(launcherUi.gridFilter==launcher::Filter::recent&&(item.kind!=AppKind::application||recentRank(item)==INT_MAX))continue;
+                if(launcherUi.gridFilter==launcher::Filter::favorites&&(item.kind!=AppKind::application||favoriteRank(item)==INT_MAX))continue;
             }
-            gridMatches.push_back(item);
+            launcherUi.gridMatches.push_back(item);
         }
         // A folder on the whole screen shows up to nine of its apps, three in a row.
-        if(query.empty()||gridFolderIcons.empty())gridFolderIcons=folderIconTargets(index.menu,launcherScreen()?9:4);
-        if(sectioned&&!gridMatches.empty()){
+        if(query.empty()||launcherUi.gridFolderIcons.empty())launcherUi.gridFolderIcons=folderIconTargets(index.menu,launcherScreen()?9:4);
+        if(sectioned&&!launcherUi.gridMatches.empty()){
             if(launcherScreen())orderScreenPages();
             else buildGridSections(index.menu);
         }
     }
     // The catalog is already ordered by the user's Windows collation. Equal ranks preserve that order.
-    if(gridOrder!=launcher::Order::name){
-        std::stable_sort(gridMatches.begin(),gridMatches.end(),[&](const auto& a,const auto& b){
-            return gridOrder==launcher::Order::recent?recentRank(a)<recentRank(b):
-                gridOrder==launcher::Order::frequent?frequentRank(a)<frequentRank(b):favoriteRank(a)<favoriteRank(b);
+    if(launcherUi.gridOrder!=launcher::Order::name){
+        std::stable_sort(launcherUi.gridMatches.begin(),launcherUi.gridMatches.end(),[&](const auto& a,const auto& b){
+            return launcherUi.gridOrder==launcher::Order::recent?recentRank(a)<recentRank(b):
+                launcherUi.gridOrder==launcher::Order::frequent?frequentRank(a)<frequentRank(b):favoriteRank(a)<favoriteRank(b);
         });
     }
 }
@@ -581,7 +581,7 @@ std::vector<std::wstring> App::recentTargets() const {
     // The apps opened since the start, from here or from the search window, then those of earlier runs.
     std::vector<std::wstring> targets;
     for(const auto& app:recentApps)targets.push_back(app.target);
-    for(auto& target:latestTargets(launcherUses))
+    for(auto& target:latestTargets(launcherUi.uses))
         if(std::none_of(targets.begin(),targets.end(),[&](const auto& known){return equal(known,target);}))
             targets.push_back(std::move(target));
     return targets;
@@ -589,8 +589,8 @@ std::vector<std::wstring> App::recentTargets() const {
 
 // Splits the list of the root, which gridMatches holds in name order, into its sections.
 void App::buildGridSections(const std::vector<AppItem>& catalog) {
-    auto all=std::move(gridMatches);
-    gridMatches.clear();
+    auto all=std::move(launcherUi.gridMatches);
+    launcherUi.gridMatches.clear();
     const auto folded=[&](int kind){return (cfg.launcherCollapsed>>kind&1)!=0;};
     // One row of the grid, a few lines of the list, for the sections that would otherwise grow without end.
     const auto row=cfg.launcherList?size_t{4}:static_cast<size_t>(launcher::measure(
@@ -609,15 +609,15 @@ void App::buildGridSections(const std::vector<AppItem>& catalog) {
             placed.push_back(target);
         }
         if(found.empty())return;
-        gridSections.push_back({gridMatches.size(),folded(kind)?0:found.size(),kind,{}});
-        if(!folded(kind))gridMatches.insert(gridMatches.end(),found.begin(),found.end());
+        launcherUi.gridSections.push_back({launcherUi.gridMatches.size(),folded(kind)?0:found.size(),kind,{}});
+        if(!folded(kind))launcherUi.gridMatches.insert(launcherUi.gridMatches.end(),found.begin(),found.end());
     };
     if(cfg.launcherPinned)add(launcher::sectionPinned,cfg.launcherFavorites,SIZE_MAX);
     if(cfg.launcherRecent)add(launcher::sectionRecent,recentTargets(),cfg.launcherList?4:2*gridRecentColumns());
-    if(cfg.launcherFrequent)add(launcher::sectionFrequent,frequentTargets(launcherUses,frequentUses),row);
+    if(cfg.launcherFrequent)add(launcher::sectionFrequent,frequentTargets(launcherUi.uses,frequentUses),row);
     if(!cfg.launcherAll)return;
     if(folded(launcher::sectionAll)){
-        gridSections.push_back({gridMatches.size(),0,launcher::sectionAll,{}});
+        launcherUi.gridSections.push_back({launcherUi.gridMatches.size(),0,launcher::sectionAll,{}});
         return;
     }
     // Names of one group need not be neighbours in the order of Windows.
@@ -627,8 +627,8 @@ void App::buildGridSections(const std::vector<AppItem>& catalog) {
     // Letter headings suit the list. In the grid most letters would leave a row with a single tile, so the
     // tiles follow one another in the same order.
     if(!cfg.launcherList){
-        gridSections.push_back({gridMatches.size(),all.size(),launcher::sectionAll,{}});
-        gridMatches.insert(gridMatches.end(),all.begin(),all.end());
+        launcherUi.gridSections.push_back({launcherUi.gridMatches.size(),all.size(),launcher::sectionAll,{}});
+        launcherUi.gridMatches.insert(launcherUi.gridMatches.end(),all.begin(),all.end());
         return;
     }
     int kind=launcher::sectionAll; // The heading stands above the first letter.
@@ -636,44 +636,44 @@ void App::buildGridSections(const std::vector<AppItem>& catalog) {
         const int group=launcher::initialGroup(all[first].name);
         size_t end=first+1;
         while(end<all.size()&&launcher::initialGroup(all[end].name)==group)++end;
-        gridSections.push_back({gridMatches.size(),end-first,kind,launcher::initialTitle(group)});
-        gridMatches.insert(gridMatches.end(),all.begin()+first,all.begin()+end);
+        launcherUi.gridSections.push_back({launcherUi.gridMatches.size(),end-first,kind,launcher::initialTitle(group)});
+        launcherUi.gridMatches.insert(launcherUi.gridMatches.end(),all.begin()+first,all.begin()+end);
         kind=-1;first=end;
     }
 }
 
 int App::gridHeadingHeight(const GridSection& section) const {
     // A heading below another section keeps a little away from it.
-    const bool below=!gridSections.empty()&&&section!=gridSections.data();
+    const bool below=!launcherUi.gridSections.empty()&&&section!=launcherUi.gridSections.data();
     return (section.kind>=0?lp(headingHeight+(below?headingGap:0)):0)+(section.letter.empty()?0:lp(letterHeight));
 }
 
 // Where the button of a section's heading stands in the list: below the gap, above its letter.
 int App::gridHeadingTop(size_t at) const {
-    const auto& section=gridSections[at];
-    return gridLayout.sectionTop(at)+gridHeadingHeight(section)-lp(headingHeight)
+    const auto& section=launcherUi.gridSections[at];
+    return launcherUi.gridLayout.sectionTop(at)+gridHeadingHeight(section)-lp(headingHeight)
         -(section.letter.empty()?0:lp(letterHeight));
 }
 
 void App::placeGridHeadings() {
     for(int kind=0;kind<launcher::sectionKinds;++kind){
-        const auto button=gridHeadings[kind];
+        const auto button=launcherUi.gridHeadings[kind];
         if(!button)continue;
-        const auto section=std::find_if(gridSections.begin(),gridSections.end(),
+        const auto section=std::find_if(launcherUi.gridSections.begin(),launcherUi.gridSections.end(),
             [kind](const GridSection& entry){return entry.kind==kind;});
         const bool shown=(GetWindowLongPtrW(button,GWL_STYLE)&WS_VISIBLE)!=0;
-        if(section==gridSections.end()){
+        if(section==launcherUi.gridSections.end()){
             if(shown)ShowWindow(button,SW_HIDE);
             continue;
         }
         // The name says that a section is folded, also to a screen reader.
         const auto name=std::wstring(sectionNames[kind])+((cfg.launcherCollapsed>>kind&1)?L"（折りたたみ中）":L"");
         if(windowText(button)!=name){SetWindowTextW(button,name.c_str());InvalidateRect(button,nullptr,FALSE);}
-        const int top=gridHeadingTop(static_cast<size_t>(section-gridSections.begin()))-gridOffset;
-        const RECT bounds{0,top,gridLayout.width,top+lp(headingHeight)};
+        const int top=gridHeadingTop(static_cast<size_t>(section-launcherUi.gridSections.begin()))-launcherUi.gridOffset;
+        const RECT bounds{0,top,launcherUi.gridLayout.width,top+lp(headingHeight)};
         RECT placed{};
         if(shown&&GetWindowRect(button,&placed)){
-            MapWindowPoints(nullptr,gridViewport,reinterpret_cast<POINT*>(&placed),2);
+            MapWindowPoints(nullptr,launcherUi.gridViewport,reinterpret_cast<POINT*>(&placed),2);
             if(EqualRect(&placed,&bounds))continue;
         }
         SetWindowPos(button,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),
@@ -683,11 +683,11 @@ void App::placeGridHeadings() {
 
 // The letters of the list of all apps are painted by the viewport, so that they move with its picture.
 void App::drawGridLetters(HDC dc,const RECT& dirty) {
-    for(size_t i=0;i<gridSections.size()&&i<gridLayout.sections.size();++i){
-        const auto& section=gridSections[i];
+    for(size_t i=0;i<launcherUi.gridSections.size()&&i<launcherUi.gridLayout.sections.size();++i){
+        const auto& section=launcherUi.gridSections[i];
         if(section.letter.empty())continue;
-        const int top=gridLayout.sectionTop(i)-gridOffset+gridHeadingHeight(section)-lp(letterHeight);
-        const RECT line{lp(13),top,gridLayout.width-lp(8),top+lp(letterHeight)};
+        const int top=launcherUi.gridLayout.sectionTop(i)-launcherUi.gridOffset+gridHeadingHeight(section)-lp(letterHeight);
+        const RECT line{lp(13),top,launcherUi.gridLayout.width-lp(8),top+lp(letterHeight)};
         if(line.bottom<=dirty.top||line.top>=dirty.bottom)continue;
         surfaceText(dc,section.letter,line,launcherFont(smallFont),palette().quiet);
     }
@@ -722,12 +722,12 @@ void App::drawGridHeading(const DRAWITEMSTRUCT& item) {
 }
 
 void App::revealGridHeading(int kind) {
-    const auto section=std::find_if(gridSections.begin(),gridSections.end(),
+    const auto section=std::find_if(launcherUi.gridSections.begin(),launcherUi.gridSections.end(),
         [kind](const GridSection& entry){return entry.kind==kind;});
-    if(section==gridSections.end())return;
-    const int top=gridHeadingTop(static_cast<size_t>(section-gridSections.begin()));
-    if(top<gridOffset)scrollGrid(top,false);
-    else if(top+lp(headingHeight)>gridOffset+gridLayout.height)scrollGrid(top+lp(headingHeight)-gridLayout.height,false);
+    if(section==launcherUi.gridSections.end())return;
+    const int top=gridHeadingTop(static_cast<size_t>(section-launcherUi.gridSections.begin()));
+    if(top<launcherUi.gridOffset)scrollGrid(top,false);
+    else if(top+lp(headingHeight)>launcherUi.gridOffset+launcherUi.gridLayout.height)scrollGrid(top+lp(headingHeight)-launcherUi.gridLayout.height,false);
 }
 
 void App::toggleGridSection(int kind) {
@@ -740,7 +740,7 @@ void App::toggleGridSection(int kind) {
 }
 
 void App::forgetLauncherUses() {
-    launcherUses.clear();
+    launcherUi.uses.clear();
     recentApps.clear();
     if(safe||dataPath().empty())return;
     std::error_code error;
@@ -751,99 +751,99 @@ void App::forgetLauncherUses() {
 // Turns the ring of tiles so that each one stays with its item when the first visible item changes: the tiles
 // of the rows that left take the rows that arrive. Control IDs and the Tab order follow the new places.
 void App::turnGridTiles(size_t from) {
-    const auto count=gridButtons.size();
-    const bool down=gridFirst>from;
-    const auto turned=down?gridFirst-from:from-gridFirst;
+    const auto count=launcherUi.gridButtons.size();
+    const bool down=launcherUi.gridFirst>from;
+    const auto turned=down?launcherUi.gridFirst-from:from-launcherUi.gridFirst;
     if(!turned||turned>=count)return;
     const auto place=[&](HWND tile,HWND after){
         SetWindowPos(tile,after,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOREDRAW);
     };
     if(down){
-        std::rotate(gridButtons.begin(),gridButtons.begin()+turned,gridButtons.end());
-        for(auto slot=count-turned;slot<count;++slot)place(gridButtons[slot],HWND_BOTTOM);
+        std::rotate(launcherUi.gridButtons.begin(),launcherUi.gridButtons.begin()+turned,launcherUi.gridButtons.end());
+        for(auto slot=count-turned;slot<count;++slot)place(launcherUi.gridButtons[slot],HWND_BOTTOM);
     }else{
-        std::rotate(gridButtons.begin(),gridButtons.end()-turned,gridButtons.end());
-        for(auto slot=turned;slot-->0;)place(gridButtons[slot],HWND_TOP);
+        std::rotate(launcherUi.gridButtons.begin(),launcherUi.gridButtons.end()-turned,launcherUi.gridButtons.end());
+        for(auto slot=turned;slot-->0;)place(launcherUi.gridButtons[slot],HWND_TOP);
     }
-    for(size_t slot=0;slot<count;++slot)SetWindowLongPtrW(gridButtons[slot],GWLP_ID,gridItemId+static_cast<int>(slot));
+    for(size_t slot=0;slot<count;++slot)SetWindowLongPtrW(launcherUi.gridButtons[slot],GWLP_ID,gridItemId+static_cast<int>(slot));
 }
 
 void App::showGridOffset(int offset) {
     if(launcherScreen()){showGridPage(offset);return;}
-    const auto priorFirst=gridFirst;
-    const auto priorOffset=gridOffset;
-    gridOffset=gridLayout.offset(offset);
-    gridFirst=gridLayout.first(gridOffset);
-    const auto last=gridLayout.last(gridOffset);
-    const auto visible=std::min(last-gridFirst,gridButtons.size());
+    const auto priorFirst=launcherUi.gridFirst;
+    const auto priorOffset=launcherUi.gridOffset;
+    launcherUi.gridOffset=launcherUi.gridLayout.offset(offset);
+    launcherUi.gridFirst=launcherUi.gridLayout.first(launcherUi.gridOffset);
+    const auto last=launcherUi.gridLayout.last(launcherUi.gridOffset);
+    const auto visible=std::min(last-launcherUi.gridFirst,launcherUi.gridButtons.size());
     // Windows moves the tiles that stay on screen together with their picture. Moving each of them on its own
     // painted nearly all of them again.
-    const int moved=gridBindingsDirty?0:priorOffset-gridOffset;
+    const int moved=launcherUi.gridBindingsDirty?0:priorOffset-launcherUi.gridOffset;
     // Where this fails, the tiles are placed one by one below.
-    if(moved&&std::abs(moved)<gridLayout.height)
-        ScrollWindowEx(gridViewport,0,moved,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE);
-    if(gridBindingsDirty||priorFirst!=gridFirst||visibleGrid.size()!=visible){
-        const auto shown=visibleGrid.size();
-        if(!gridBindingsDirty)turnGridTiles(priorFirst);
+    if(moved&&std::abs(moved)<launcherUi.gridLayout.height)
+        ScrollWindowEx(launcherUi.gridViewport,0,moved,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE);
+    if(launcherUi.gridBindingsDirty||priorFirst!=launcherUi.gridFirst||launcherUi.visibleGrid.size()!=visible){
+        const auto shown=launcherUi.visibleGrid.size();
+        if(!launcherUi.gridBindingsDirty)turnGridTiles(priorFirst);
         const auto kept=[&](size_t slot){
-            const auto item=gridFirst+slot;
-            return !gridBindingsDirty&&slot<visible&&item>=priorFirst&&item<priorFirst+shown;
+            const auto item=launcherUi.gridFirst+slot;
+            return !launcherUi.gridBindingsDirty&&slot<visible&&item>=priorFirst&&item<priorFirst+shown;
         };
         const auto slotOf=[&](HWND control){
-            return static_cast<size_t>(std::find(gridButtons.begin(),gridButtons.end(),control)-gridButtons.begin());
+            return static_cast<size_t>(std::find(launcherUi.gridButtons.begin(),launcherUi.gridButtons.end(),control)-launcherUi.gridButtons.begin());
         };
-        if(const auto capture=GetCapture();capture&&GetParent(capture)==gridViewport&&slotOf(capture)<gridButtons.size()&&
+        if(const auto capture=GetCapture();capture&&GetParent(capture)==launcherUi.gridViewport&&slotOf(capture)<launcherUi.gridButtons.size()&&
             !kept(slotOf(capture)))
             SendMessageW(capture,WM_CANCELMODE,0,0);
         const auto focus=slotOf(GetFocus());
-        const bool leaveRow=focus<gridButtons.size()&&!kept(focus); // Asked before visibleGrid changes.
-        if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
-        visibleGrid.assign(gridMatches.begin()+gridFirst,gridMatches.begin()+gridFirst+visible);
+        const bool leaveRow=focus<launcherUi.gridButtons.size()&&!kept(focus); // Asked before visibleGrid changes.
+        if(launcherUi.gridTooltip)SendMessageW(launcherUi.gridTooltip,TTM_POP,0,0);
+        launcherUi.visibleGrid.assign(launcherUi.gridMatches.begin()+launcherUi.gridFirst,launcherUi.gridMatches.begin()+launcherUi.gridFirst+visible);
         for(size_t slot=0;slot<visible;++slot){
             if(kept(slot))continue;
-            const auto tile=gridButtons[slot];
-            gridPictures.erase(tile);
-            launcherFades.erase(tile);
-            if(windowText(tile)!=visibleGrid[slot].name)SetWindowTextW(tile,visibleGrid[slot].name.c_str());
+            const auto tile=launcherUi.gridButtons[slot];
+            launcherUi.gridPictures.erase(tile);
+            launcherUi.fades.erase(tile);
+            if(windowText(tile)!=launcherUi.visibleGrid[slot].name)SetWindowTextW(tile,launcherUi.visibleGrid[slot].name.c_str());
             InvalidateRect(tile,nullptr,FALSE);
         }
         if(leaveRow)SetFocus(find);
-        gridBindingsDirty=false;
+        launcherUi.gridBindingsDirty=false;
         queueGridImages();
     }
-    if(!launcher::positionTiles(gridButtons,visible,gridViewport,
-        [&](size_t slot){return gridLayout.bounds(gridFirst+slot,gridOffset);}))
+    if(!launcher::positionTiles(launcherUi.gridButtons,visible,launcherUi.gridViewport,
+        [&](size_t slot){return launcherUi.gridLayout.bounds(launcherUi.gridFirst+slot,launcherUi.gridOffset);}))
         log(L"Launcher tile placement failed");
     placeGridHeadings();
     // Where the picture was not moved as a whole, the letters still stand at their old places.
-    if(!gridSections.empty()&&priorOffset!=gridOffset&&(!moved||std::abs(moved)>=gridLayout.height))
-        InvalidateRect(gridViewport,nullptr,FALSE);
-    if(gridScroll){
-        SCROLLINFO info{sizeof(info),SIF_RANGE|SIF_PAGE|SIF_POS,0,std::max(0,gridLayout.totalHeight()-1),
-            static_cast<UINT>(gridLayout.height),gridOffset};
+    if(!launcherUi.gridSections.empty()&&priorOffset!=launcherUi.gridOffset&&(!moved||std::abs(moved)>=launcherUi.gridLayout.height))
+        InvalidateRect(launcherUi.gridViewport,nullptr,FALSE);
+    if(launcherUi.gridScroll){
+        SCROLLINFO info{sizeof(info),SIF_RANGE|SIF_PAGE|SIF_POS,0,std::max(0,launcherUi.gridLayout.totalHeight()-1),
+            static_cast<UINT>(launcherUi.gridLayout.height),launcherUi.gridOffset};
         // The control would draw its own face at once, so it is only told to repaint.
-        SetScrollInfo(gridScroll,SB_CTL,&info,FALSE);
-        InvalidateRect(gridScroll,nullptr,FALSE);
+        SetScrollInfo(launcherUi.gridScroll,SB_CTL,&info,FALSE);
+        InvalidateRect(launcherUi.gridScroll,nullptr,FALSE);
     }
     // The rows that arrive are painted in the same frame, not after the messages that wait.
-    if(priorOffset!=gridOffset)showGridBar();
+    if(priorOffset!=launcherUi.gridOffset)showGridBar();
     if(moved){
-        RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
-        if(gridScroll)UpdateWindow(gridScroll);
+        RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        if(launcherUi.gridScroll)UpdateWindow(launcherUi.gridScroll);
     }
 }
 
 void App::queueGridImages() {
-    // On the whole screen the icons are kept at the size of the tiles (launcherShelf). One that is there large
+    // On the whole screen the icons are kept at the size of the tiles (launcherUi.shelf). One that is there large
     // enough is not asked for; one that is still in the store of the app moves over.
     const bool shelf=launcherScreen();
     const int tileSide=shelf?shelfTileSide():0,smallSide=shelf?shelfSmallSide():0;
     std::vector<std::wstring> move,touchVisible;
-    gridImagesAsked.clear();
+    launcherUi.gridImagesAsked.clear();
     std::unique_lock lock(index.mutex);
     index.pending.clear();
     const auto queue=[&](const std::wstring& target,int side,bool visible){
-        if(shelf&&launcherShelf.side(target)>=side){
+        if(shelf&&launcherUi.shelf.side(target)>=side){
             // Never decompress packed icons while holding index.mutex, and leave adjacent pages packed
             // until warmScreenTiles() or a page turn actually draws them.
             if(visible&&std::find(touchVisible.begin(),touchVisible.end(),target)==touchVisible.end())
@@ -859,29 +859,29 @@ void App::queueGridImages() {
             index.cachedOrder.push_back(target);
         }else if(index.pending.size()<96&&std::find(index.pending.begin(),index.pending.end(),target)==index.pending.end()){
             index.pending.push_back(target);
-            if(shelf)gridImagesAsked.insert(target);
+            if(shelf)launcherUi.gridImagesAsked.insert(target);
         }
     };
     const auto add=[&](const AppItem& item,bool visible){
         if(item.kind==AppKind::settings||item.kind==AppKind::plugin)return; // They are drawn as symbols.
         if(item.kind!=AppKind::folder)queue(item.target,tileSide,visible);
-        else if(const auto group=gridFolderIcons.find(item.target);group!=gridFolderIcons.end())
+        else if(const auto group=launcherUi.gridFolderIcons.find(item.target);group!=launcherUi.gridFolderIcons.end())
             for(const auto& target:group->second)queue(target,smallSide,visible);
     };
-    for(const auto& item:visibleGrid)add(item,true);
+    for(const auto& item:launcherUi.visibleGrid)add(item,true);
     // The row before and after, or the pages beside the one on screen, whose pictures slide in.
-    const auto reach=launcherScreen()?gridPages.perPage():static_cast<size_t>(gridLayout.columns);
-    const auto first=gridFirst>reach?gridFirst-reach:0;
-    const auto visibleEnd=std::min(gridMatches.size(),gridFirst+visibleGrid.size());
-    const auto last=std::min(gridMatches.size(),visibleEnd+reach);
-    for(auto at=first;at<gridFirst;++at)add(gridMatches[at],false);
-    for(auto at=visibleEnd;at<last;++at)add(gridMatches[at],false);
+    const auto reach=launcherScreen()?launcherUi.gridPages.perPage():static_cast<size_t>(launcherUi.gridLayout.columns);
+    const auto first=launcherUi.gridFirst>reach?launcherUi.gridFirst-reach:0;
+    const auto visibleEnd=std::min(launcherUi.gridMatches.size(),launcherUi.gridFirst+launcherUi.visibleGrid.size());
+    const auto last=std::min(launcherUi.gridMatches.size(),visibleEnd+reach);
+    for(auto at=first;at<launcherUi.gridFirst;++at)add(launcherUi.gridMatches[at],false);
+    for(auto at=visibleEnd;at<last;++at)add(launcherUi.gridMatches[at],false);
     dockImages.prioritize(index.pending,dockItems); // Replacing the grid queue must not lose Dock requests.
     index.work.notify_all();
     lock.unlock();
     if(!move.empty()){
         // Keep already-shelved icons of the visible page fresh before shelving new ones.
-        for(const auto& target:touchVisible)launcherShelf.find(target);
+        for(const auto& target:touchVisible)launcherUi.shelf.find(target);
         shelveLauncherIcons(move);
     }
 }
@@ -899,10 +899,10 @@ void App::takeGridImages(const std::vector<std::wstring>& arrived) {
     }else if(toolType==Tool::apps)showGridImages(arrived);
     if(whole){
         askGridImagesLeft();
-        if(dataProfile()==DataProfile::development&&!appSearch&&gridFolders.empty()&&gridOffset==0&&!visibleGrid.empty()){
-            const auto wants=shelfWants(gridFirst,gridFirst+visibleGrid.size());
+        if(dataProfile()==DataProfile::development&&!appSearch&&launcherUi.gridFolders.empty()&&launcherUi.gridOffset==0&&!launcherUi.visibleGrid.empty()){
+            const auto wants=shelfWants(launcherUi.gridFirst,launcherUi.gridFirst+launcherUi.visibleGrid.size());
             size_t missing{};
-            for(const auto& want:wants)if(launcherShelf.side(want.target)<want.side)++missing;
+            for(const auto& want:wants)if(launcherUi.shelf.side(want.target)<want.side)++missing;
             noteLauncherIcons(tool,wants.size(),missing);
         }
     }
@@ -915,41 +915,41 @@ void App::showGridImages(const std::vector<std::wstring>& arrived) {
     const auto has=[&](const std::wstring& target){return std::find(arrived.begin(),arrived.end(),target)!=arrived.end();};
     const auto shows=[&](const AppItem& item){
         if(item.kind!=AppKind::folder)return has(item.target);
-        const auto group=gridFolderIcons.find(item.target);
-        return group!=gridFolderIcons.end()&&std::any_of(group->second.begin(),group->second.end(),has);
+        const auto group=launcherUi.gridFolderIcons.find(item.target);
+        return group!=launcherUi.gridFolderIcons.end()&&std::any_of(group->second.begin(),group->second.end(),has);
     };
-    for(size_t at=0;at<visibleGrid.size();++at){
-        if(!shows(visibleGrid[at]))continue;
-        gridPictures.erase(gridButtons[at]);
-        InvalidateRect(gridButtons[at],nullptr,FALSE);
+    for(size_t at=0;at<launcherUi.visibleGrid.size();++at){
+        if(!shows(launcherUi.visibleGrid[at]))continue;
+        launcherUi.gridPictures.erase(launcherUi.gridButtons[at]);
+        InvalidateRect(launcherUi.gridButtons[at],nullptr,FALSE);
     }
 }
 
 void App::scrollGrid(int offset,bool animate) {
     if(appSearch)return; // The hidden list keeps its place, and gridMatches holds what the search found.
     if(launcherScreen()){turnGridPage(offset,animate);return;}
-    gridScrollTarget=gridLayout.offset(offset);
-    if(animate&&cfg.launcherSmooth&&(gridScrollMotion.active||gridScrollTarget!=gridOffset)&&gridMotionEnabled()){
-        if(!gridScrollMotion.active)gridScrollFrame=std::chrono::steady_clock::now();
-        gridScrollMotion.start(gridOffset);
+    launcherUi.gridScrollTarget=launcherUi.gridLayout.offset(offset);
+    if(animate&&cfg.launcherSmooth&&(launcherUi.gridScrollMotion.active||launcherUi.gridScrollTarget!=launcherUi.gridOffset)&&gridMotionEnabled()){
+        if(!launcherUi.gridScrollMotion.active)launcherUi.gridScrollFrame=std::chrono::steady_clock::now();
+        launcherUi.gridScrollMotion.start(launcherUi.gridOffset);
         scheduleFrame();
         if(frameArmed)return;
     }
     stopGridScroll();
-    showGridOffset(gridScrollTarget);
+    showGridOffset(launcherUi.gridScrollTarget);
 }
 
 void App::animateGridScroll() {
-    if(!gridScrollMotion.active||!gridViewport)return;
+    if(!launcherUi.gridScrollMotion.active||!launcherUi.gridViewport)return;
     const auto now=std::chrono::steady_clock::now();
-    const std::chrono::duration<double,std::milli> elapsed=now-std::exchange(gridScrollFrame,now);
-    const auto position=gridScrollMotion.advance(gridScrollTarget,elapsed.count()*motionSpeed*cfg.launcherSpeed/100.);
-    if(position!=gridOffset)showGridOffset(position);
-    if(!gridScrollMotion.active)gridPictures.clear();
+    const std::chrono::duration<double,std::milli> elapsed=now-std::exchange(launcherUi.gridScrollFrame,now);
+    const auto position=launcherUi.gridScrollMotion.advance(launcherUi.gridScrollTarget,elapsed.count()*motionSpeed*cfg.launcherSpeed/100.);
+    if(position!=launcherUi.gridOffset)showGridOffset(position);
+    if(!launcherUi.gridScrollMotion.active)launcherUi.gridPictures.clear();
 }
 
 void App::showGridLocation(int offset,std::wstring query) {
-    gridOffset=offset;
+    launcherUi.gridOffset=offset;
     if(windowText(find)!=query){
         SetWindowTextW(find,query.c_str());
         SendMessageW(find,EM_SETSEL,query.size(),query.size()); // Typing goes on after the text, not before it.
@@ -960,14 +960,14 @@ void App::showGridLocation(int offset,std::wstring query) {
 }
 
 void App::openGridItem(size_t at) {
-    if(toolClosing||at>=visibleGrid.size())return;
-    const auto item=visibleGrid[at];
+    if(toolClosing||at>=launcherUi.visibleGrid.size())return;
+    const auto item=launcherUi.visibleGrid[at];
     if(item.kind==AppKind::folder)openGridFolder(item);
     else launchGridApp(item);
 }
 
 void App::openGridFolder(const AppItem& item) {
-    const auto current=gridFolders.empty()?std::wstring{}:gridFolders.back().item.target;
+    const auto current=launcherUi.gridFolders.empty()?std::wstring{}:launcherUi.gridFolders.back().item.target;
     std::vector<GridFolder> opened{{item}};
     auto parent=item.group;
     if(!equal(parent,current)){
@@ -981,19 +981,19 @@ void App::openGridFolder(const AppItem& item) {
             parent=found->group;
         }
     }
-    opened.back().parentOffset=gridOffset;
+    opened.back().parentOffset=launcherUi.gridOffset;
     opened.back().parentQuery=latestSearch;
     // The card of the folder grows from its tile; a folder that a search found, from the middle.
     std::optional<POINT> from;
-    for(size_t slot=0;slot<visibleGrid.size()&&slot<gridButtons.size()&&!appSearch;++slot){
+    for(size_t slot=0;slot<launcherUi.visibleGrid.size()&&slot<launcherUi.gridButtons.size()&&!appSearch;++slot){
         RECT tile{};
-        if(!equal(visibleGrid[slot].target,item.target)||!GetWindowRect(gridButtons[slot],&tile))continue;
+        if(!equal(launcherUi.visibleGrid[slot].target,item.target)||!GetWindowRect(launcherUi.gridButtons[slot],&tile))continue;
         from=POINT{(tile.left+tile.right)/2,(tile.top+tile.bottom)/2};
         ScreenToClient(tool,&*from);
     }
     const bool swap=leaveScreenContent();
     beginGridFade();
-    for(auto next=opened.rbegin();next!=opened.rend();++next)gridFolders.push_back(std::move(*next));
+    for(auto next=opened.rbegin();next!=opened.rend();++next)launcherUi.gridFolders.push_back(std::move(*next));
     showGridLocation(0,{});
     if(swap)enterScreenContent(1,ui::motion::folderScale,from,ui::motion::stage);
 }
@@ -1013,14 +1013,14 @@ void App::launchGridApp(AppItem item) {
     }
     if(!launchTarget(item.target))return;
     if(item.kind==AppKind::settings||item.kind==AppKind::file){closeTool();return;}
-    if(!launcherUsesRead&&!safe){
-        launcherUses=loadLauncherUsage(dataPath());
-        launcherUsesRead=true;
+    if(!launcherUi.usesRead&&!safe){
+        launcherUi.uses=loadLauncherUsage(dataPath());
+        launcherUi.usesRead=true;
     }
     if(item.kind==AppKind::application&&!safe&&reviewAssets.empty()){
-        recordLauncherUse(launcherUses,item.target,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+        recordLauncherUse(launcherUi.uses,item.target,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch()).count()));
-        if(!saveLauncherUsage(dataPath(),launcherUses))log(L"Could not save the record of opened apps.");
+        if(!saveLauncherUsage(dataPath(),launcherUi.uses))log(L"Could not save the record of opened apps.");
     }
     if(item.kind==AppKind::application){
         std::erase_if(recentApps,[&](const auto& prior){return sameTarget(prior,item.target);});
@@ -1031,20 +1031,20 @@ void App::launchGridApp(AppItem item) {
 }
 
 void App::leaveGridFolder() {
-    if(gridFolders.empty())return;
-    const auto offset=gridFolders.back().parentOffset;
-    auto query=std::move(gridFolders.back().parentQuery);
-    const auto left=gridFolders.back().item.target;
+    if(launcherUi.gridFolders.empty())return;
+    const auto offset=launcherUi.gridFolders.back().parentOffset;
+    auto query=std::move(launcherUi.gridFolders.back().parentQuery);
+    const auto left=launcherUi.gridFolders.back().item.target;
     const bool swap=leaveScreenContent();
     beginGridFade();
-    gridFolders.pop_back();
+    launcherUi.gridFolders.pop_back();
     showGridLocation(offset,std::move(query));
     if(!swap)return;
     // The card goes back to the tile that it came from.
     std::optional<POINT> to;
-    for(size_t slot=0;slot<visibleGrid.size()&&slot<gridButtons.size()&&!appSearch;++slot){
+    for(size_t slot=0;slot<launcherUi.visibleGrid.size()&&slot<launcherUi.gridButtons.size()&&!appSearch;++slot){
         RECT tile{};
-        if(!equal(visibleGrid[slot].target,left)||!GetWindowRect(gridButtons[slot],&tile))continue;
+        if(!equal(launcherUi.visibleGrid[slot].target,left)||!GetWindowRect(launcherUi.gridButtons[slot],&tile))continue;
         to=POINT{(tile.left+tile.right)/2,(tile.top+tile.bottom)/2};
         ScreenToClient(tool,&*to);
     }
@@ -1065,7 +1065,7 @@ void App::launcherCommand(int id) {
         cfg.launcherList=!cfg.launcherList;
         settingsChanged();
         beginGridFade();
-        gridOffset=0;filterGrid();return;
+        launcherUi.gridOffset=0;filterGrid();return;
     }
     if(id!=gridOptionsId)return;
     SurfaceMenu menu(palette().card);
@@ -1074,24 +1074,24 @@ void App::launcherCommand(int id) {
     constexpr UINT orderId=1,filterId=11;
     menu.heading(L"並び順");
     for(size_t i=0;i<orders.size();++i)
-        menu.option(orderId+static_cast<UINT>(i),orders[i],i==static_cast<size_t>(gridOrder));
-    if(gridFolders.empty()){
+        menu.option(orderId+static_cast<UINT>(i),orders[i],i==static_cast<size_t>(launcherUi.gridOrder));
+    if(launcherUi.gridFolders.empty()){
         menu.rule();
         menu.heading(L"表示する項目");
         for(size_t i=0;i<filters.size();++i)
-            menu.option(filterId+static_cast<UINT>(i),filters[i],i==static_cast<size_t>(gridFilter));
+            menu.option(filterId+static_cast<UINT>(i),filters[i],i==static_cast<size_t>(launcherUi.gridFilter));
     }
     RECT anchor{};GetWindowRect(GetDlgItem(tool,id),&anchor);
-    gridMenuOpen=true;
+    launcherUi.gridMenuOpen=true;
     const auto command=static_cast<UINT>(TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTALIGN,
         anchor.right,anchor.bottom+lp(6),0,tool,nullptr));
-    gridMenuOpen=false;
+    launcherUi.gridMenuOpen=false;
     if(!command||!tool||toolType!=Tool::apps)return;
-    if(command>=filterId)gridFilter=static_cast<launcher::Filter>(command-filterId);
-    else gridOrder=static_cast<launcher::Order>(command-orderId);
+    if(command>=filterId)launcherUi.gridFilter=static_cast<launcher::Filter>(command-filterId);
+    else launcherUi.gridOrder=static_cast<launcher::Order>(command-orderId);
     const bool swap=leaveScreenContent();
     beginGridFade();
-    gridOffset=0;
+    launcherUi.gridOffset=0;
     filterGrid();
     if(swap)enterScreenContent(1,1,std::nullopt,ui::motion::change);
     InvalidateRect(GetDlgItem(tool,gridOptionsId),nullptr,FALSE);
@@ -1103,8 +1103,8 @@ void App::paintGridTile(const DRAWITEMSTRUCT& item) {
     const double level=launcherLevel(item.hwndItem,(item.itemState&ODS_SELECTED)?launcher::pressLevel:
         GetPropW(item.hwndItem,buttonHover)?launcher::hoverLevel:launcher::restLevel);
     auto frame=item;
-    if(gridScrollMotion.active)if(const auto source=CreateCompatibleDC(item.hDC)){
-        auto& picture=gridPictures[item.hwndItem];
+    if(launcherUi.gridScrollMotion.active)if(const auto source=CreateCompatibleDC(item.hDC)){
+        auto& picture=launcherUi.gridPictures[item.hwndItem];
         const bool fresh=!picture.bitmap;
         if(fresh)picture.bitmap=CreateCompatibleBitmap(item.hDC,width(item.rcItem),height(item.rcItem));
         const auto old=picture.bitmap?SelectObject(source,picture.bitmap):nullptr;
@@ -1119,7 +1119,7 @@ void App::paintGridTile(const DRAWITEMSTRUCT& item) {
         }
         DeleteDC(source);
         if(old)return;
-        gridPictures.erase(item.hwndItem);
+        launcherUi.gridPictures.erase(item.hwndItem);
     }
     bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
         frame.hDC=output;
@@ -1135,16 +1135,16 @@ void App::drawGridItem(const DRAWITEMSTRUCT& item,double level) {
     const auto slot=static_cast<size_t>(id-gridItemId);
     if(launcherScreen()){drawScreenItem(item,level);return;}
     ui::fill(dc,bounds,launcherBackground());
-    if(slot>=visibleGrid.size())return;
-    const auto& entry=visibleGrid[slot];
+    if(slot>=launcherUi.visibleGrid.size())return;
+    const auto& entry=launcherUi.visibleGrid[slot];
     const bool focus=(item.itemState&ODS_FOCUS)&&!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
     if(level>0||focus){
         RECT fill=bounds;InflateRect(&fill,-lp(3),-lp(2));
         ui::card(dc,fill,lp(12),level>0?launcherFace(launcherBackground(),level):CLR_INVALID,
             focus?colors.focus:CLR_INVALID);
     }
-    const auto at=gridLayout.sectionOf(gridFirst+slot);
-    const bool recent=at<gridSections.size()&&gridSections[at].kind==launcher::sectionRecent;
+    const auto at=launcherUi.gridLayout.sectionOf(launcherUi.gridFirst+slot);
+    const bool recent=at<launcherUi.gridSections.size()&&launcherUi.gridSections[at].kind==launcher::sectionRecent;
     const bool line=cfg.launcherList||recent;
     const int size=lp(recent?std::min(cfg.launcherIcon,30):cfg.launcherIcon);
     const int iconX=line?lp(13):(width(bounds)-size)/2;
@@ -1153,10 +1153,10 @@ void App::drawGridItem(const DRAWITEMSTRUCT& item,double level) {
     drawLauncherIcon(dc,entry,iconArea);
     if(line){
         RECT title{iconArea.right+lp(10),bounds.top,bounds.right-lp(10),bounds.bottom};
-        const auto used=recent?std::find_if(launcherUses.begin(),launcherUses.end(),
-            [&](const LauncherUse& use){return sameTarget(entry,use.target);}):launcherUses.end();
+        const auto used=recent?std::find_if(launcherUi.uses.begin(),launcherUi.uses.end(),
+            [&](const LauncherUse& use){return sameTarget(entry,use.target);}):launcherUi.uses.end();
         wchar_t date[64]{};
-        if(used!=launcherUses.end()&&used->last<=static_cast<std::uint64_t>(INT64_MAX)){
+        if(used!=launcherUi.uses.end()&&used->last<=static_cast<std::uint64_t>(INT64_MAX)){
             const auto stamp=static_cast<std::time_t>(used->last);
             std::tm local{};
             if(localtime_s(&local,&stamp)==0){
@@ -1182,8 +1182,8 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
         std::shared_ptr<const DockImages::Image> image;
         // The icons of the pages come first where the launcher covers the screen, in the search window too: the
         // store of the app has given them up.
-        const auto* shelved=cfg.launcherStyle==launcher::styleScreen?launcherShelf.find(target):nullptr;
-        if(!shelved)image=heldIcons.find(target,[&]()->std::shared_ptr<const DockImages::Image>{
+        const auto* shelved=cfg.launcherStyle==launcher::styleScreen?launcherUi.shelf.find(target):nullptr;
+        if(!shelved)image=launcherUi.heldIcons.find(target,[&]()->std::shared_ptr<const DockImages::Image>{
             std::lock_guard lock(index.mutex);
             if(const auto found=index.images.find(target);found!=index.images.end())return found->second;
             if(searchVisible()&&index.pending.size()<96&&
@@ -1205,8 +1205,8 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
         const bool wide=launcherScreen();
         const int across=wide?3:2;
         ui::card(dc,iconArea,wide?size*2/9:lp(10),launcherFolderFace());
-        const auto children=gridFolderIcons.find(entry.target);
-        if(children==gridFolderIcons.end()||children->second.empty()){
+        const auto children=launcherUi.gridFolderIcons.find(entry.target);
+        if(children==launcherUi.gridFolderIcons.end()||children->second.empty()){
             auto glyph=iconArea;InflateRect(&glyph,-size/5,-size/5);
             ui::icon(dc,Glyph::folder,glyph,colors.accent);
         }else{
@@ -1226,19 +1226,19 @@ COLORREF App::launcherFieldColor() const {
     const auto colors=palette();
     if(highContrast())return colors.card;
     const auto plain=ui::mix(colors.base,colors.text,launcher::fieldTint);
-    if(!launcherScreen()||!backdropPicture.pixels)return plain;
+    if(!launcherScreen()||!launcherUi.backdropPicture.pixels)return plain;
     const auto field=launcherChrome().field;
     constexpr int across=7,down=3;
     int r=0,g=0,b=0;
     for(int row=0;row<down;++row)for(int column=0;column<across;++column){
         const int x=field.left+width(field)*(2*column+1)/(2*across),y=field.top+height(field)*(2*row+1)/(2*down);
-        if(x<0||y<0||x>=backdropPicture.size.cx||y>=backdropPicture.size.cy)return plain;
-        const auto pixel=backdropPicture.pixels[static_cast<size_t>(y)*backdropPicture.size.cx+x];
+        if(x<0||y<0||x>=launcherUi.backdropPicture.size.cx||y>=launcherUi.backdropPicture.size.cy)return plain;
+        const auto pixel=launcherUi.backdropPicture.pixels[static_cast<size_t>(y)*launcherUi.backdropPicture.size.cx+x];
         r+=pixel>>16&255;g+=pixel>>8&255;b+=pixel&255;
     }
     constexpr int count=across*down;
     const COLORREF under=RGB(r/count,g/count,b/count);
-    return launcher::backdropReadable(backdropTone,lightTheme()?ui::mix(under,RGB(255,255,255),launcher::fieldTintLight):
+    return launcher::backdropReadable(launcherUi.backdropTone,lightTheme()?ui::mix(under,RGB(255,255,255),launcher::fieldTintLight):
         ui::mix(under,colors.text,launcher::fieldTint));
 }
 

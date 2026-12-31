@@ -303,7 +303,7 @@ void App::animateAmbient() {
 void App::ambientSettled() {
     if(!bar||exiting)return;
     if(plugins)plugins->setTheme({lightTheme(),contrast,settledAccent()});
-    gridPictures.clear();
+    launcherUi.gridPictures.clear();
     updateWidgets();
     for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
     for(const HWND surface:{bar,dropdown,dock,tool,preview})
