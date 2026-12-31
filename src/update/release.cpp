@@ -1,5 +1,6 @@
 #include "update/release.h"
 #include "update/files.h"
+#include "update/policy.h"
 #include <windows.h>
 #include <algorithm>
 #include <winrt/Windows.Data.Json.h>
@@ -23,7 +24,7 @@ bool flag(const JsonObject& json, const wchar_t* key) {
 }
 // The release page and its assets of this repository; anything else is not opened or fetched.
 std::wstring ownUrl(std::wstring url) {
-    return url.starts_with(L"https://github.com/tstyr/Luardex/") ? url : std::wstring{};
+    return allowedPackageUrl(url, {L"https://github.com/tstyr/Luardex/"}) ? url : std::wstring{};
 }
 }
 std::optional<std::vector<Release>> parseReleases(std::string_view bytes) {
