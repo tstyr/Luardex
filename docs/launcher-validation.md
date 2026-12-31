@@ -601,3 +601,17 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 ### 未検証
 
 - Windows 11 の実機。60 Hz 以上の表示。リモート接続でないときの、開く動きのコマの間隔。
+
+## 全画面初回表示の Windows Server 2025 実測
+
+2026-12-31、[Issue #491](https://github.com/tstyr/Luardex/issues/491)（[PR #581](https://github.com/tstyr/Luardex/pull/581)・[PR #585](https://github.com/tstyr/Luardex/pull/585) を含む `c302ca2ca78a0841454df173756f4495668fbb59`）を Windows Server 2025 Standard 24H2（`26100.33438`、非 RDP ローカル対話コンソール、`windows-server`）で計測した。成果物は GitHub Actions run `52880774058` の `Luardex.exe`（`0.1.0-alpha.8`、SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）。機材は Intel Core i7-6700、47.9 GiB RAM、NVIDIA GeForce GTX 1070、2 画面（Primary `2560x1440` 100% `59 Hz`、Secondary `1920x1080` 100% `120 Hz`）。計測中のみ `SPI_SETCLIENTAREAANIMATION=true` に一時変更し、終了後に `false` へ復元した。コンパイル処理の実行はない。
+
+| 待機時間 | 回数 | 初回表示 | 内訳（各段階） |
+| --- | ---: | --- | --- |
+| `delay=0s` | 3/3 | `226 / 226 / 253 ms` | `window 5 ms`, `controls 12–26 ms`, `focus 57–78 ms`, `backdrop 123–126 ms [timeout]`, `paint 17–24 ms`, `layout_ready 366–407 ms`, `icons_ready 1079–1207 ms` |
+| `delay=10s` | 3/3 | `251 / 245 / 247 ms` | `window 6 ms`, `controls 29–32 ms`, `focus 68–86 ms`, `backdrop 31–35 ms [ready]`, `paint 93–111 ms`, `first_paint 101–137 ms`, `settled 756–770 ms` |
+| `delay=30s` | 3/3 | `195 / 238 / 247 ms` | `window 5–6 ms`, `controls 29–32 ms`, `focus 14–80 ms`, `backdrop 32–33 ms [ready]`, `paint 94–110 ms`, `first_paint 82–131 ms`, `settled 713–769 ms` |
+
+- i7-6700 では `window`（`5–6 ms`）と `controls`（`12–32 ms`）が小さく、残りの時間は `backdrop` / `focus` / `paint` が支配的だった。
+- 同一サーバー上の PR `#581`/`#585` 前の計測（`8ba930db`、ビルド負荷下）は `543–2268 ms` だった。
+- [#491](https://github.com/tstyr/Luardex/issues/491) の元報告である Windows 11 実機値（`155–271 ms`）とはハードウェア構成が異なるため、サーバー実測値と区別して扱う。詳細は [Windows Server 2025 実機コンソール検証記録](testing/windows-server-2025-validation.md#hw-l03-全画面初回表示の候補比較) を参照。
