@@ -516,6 +516,7 @@ void unreadableRecord() {
             const auto status = back ? world.rollback() : world.apply();
             CHECK(status.state == State::failed && status.message.find(L"更新の記録") != std::wstring::npos);
         }
+        CHECK(!settledVersion(layout));
         held.release();
         CHECK(read(layout.transactionState()) == before);
         CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0");
@@ -532,6 +533,7 @@ void interruptions() {
         bool crashed = false;
         try { world.apply(crashAt(point)); } catch (const Crash&) { crashed = true; }
         CHECK(crashed && interrupted(Layout{world.root}));
+        CHECK(!settledVersion(Layout{world.root})); // Not known yet which version stays.
         // From the switch on, the new version may have been started and may have rewritten the settings.
         const std::string_view at = point;
         if (at == "switched" || at == "healthy" || at == "rollback")
@@ -539,6 +541,7 @@ void interruptions() {
         if (std::string_view(point) != "healthy") CHECK(world.apply().state == State::failed); // Recovery first.
         world.recover();
         CHECK(world.current() == L"0.1.0" && !interrupted(Layout{world.root}));
+        CHECK(settledVersion(Layout{world.root}) == L"0.1.0");
         CHECK(!fs::exists(Layout{world.root}.version(L"0.2.0")));
         CHECK(world.settings().find("original") != std::string::npos && world.userDataKept());
         std::wstring error;

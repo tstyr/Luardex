@@ -353,6 +353,11 @@ bool interrupted(const Layout& layout) {
     const auto transaction = readTransaction(layout);
     return transaction && interrupted(*transaction);
 }
+std::optional<std::wstring> settledVersion(const Layout& layout) {
+    const auto installation = readInstallation(layout);
+    if (!installation || !updateInTheWay(layout).empty()) return std::nullopt;
+    return installation->current;
+}
 Status applyUpdate(Environment& environment, Platform& platform) {
     Run run(environment, platform);
     const auto& layout = environment.layout;
