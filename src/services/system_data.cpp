@@ -74,11 +74,8 @@ int monitorBrightness(HMONITOR monitor,int requested) {
         if(!GetMonitorCapabilities(device.hPhysicalMonitor,&caps,&temperatures)||!(caps&MC_CAPS_BRIGHTNESS)||
            !GetMonitorBrightness(device.hPhysicalMonitor,&min,&value,&max)||max<=min)continue;
         if(requested>=0){
-            const auto mapped=min+(max-min)*static_cast<DWORD>(std::clamp(requested,0,100))/100;
-            if(!SetMonitorBrightness(device.hPhysicalMonitor,mapped))break;
-            value=mapped;
-        }
-        result=static_cast<int>(100.0*(value-min)/(max-min));
+            if(SetMonitorBrightness(device.hPhysicalMonitor,brightnessLevel(requested,min,max)))result=std::min(requested,100);
+        }else result=brightnessPercent(value,min,max);
         break;
     }
     DestroyPhysicalMonitors(count,displays.data());
