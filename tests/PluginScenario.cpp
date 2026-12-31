@@ -2056,8 +2056,8 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
 
     std::mutex mutex;
     std::vector<std::pair<std::wstring, std::wstring>> lines;
-    std::atomic<bool> told = false;
-    PluginManager manager(plugins, [&] { told = true; }, quick(), [&](const std::wstring& id, const std::wstring& line) {
+    std::atomic<int> told = 0;
+    PluginManager manager(plugins, [&] { ++told; }, quick(), [&](const std::wstring& id, const std::wstring& line) {
         std::lock_guard lock(mutex);
         lines.emplace_back(id, line);
     }, profile);
@@ -2164,15 +2164,13 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
             return each.first == L"test.events.power" && each.second == L"power ac -1 1";
         }), "events: and it is told the power");
     }
-    // As the application does it: it looks when it is told of a change, and at no other time. At once, because the
-    // first change is told while the plugin still runs.
+    // The application looks when it is told of a change, and at no other time. That the plugins leave the list is told
+    // while they still run, so the end of the last one that asks for the network has to be told as well.
     require(manager.wantsNetwork(), "events: the network is still asked for");
-    bool watching = true;
-    told = false;
+    told = 0;
     manager.setEnabled({});
-    for (const auto until = GetTickCount64() + 10000; watching && GetTickCount64() < until; SwitchToThread())
-        if (told.exchange(false)) watching = manager.wantsNetwork();
-    require(!watching, "events: the end of the last one that asks for the network is told");
+    require(eventually([&] { return !manager.wantsNetwork(); }) && told >= 2,
+        "events: the end of the last one that asks for the network is told");
     require(eventually([&] { return !manager.wantsForeground() && !manager.wantsNetwork() && !manager.wantsApps(); }),
         "events: not asked for once it stops");
 
