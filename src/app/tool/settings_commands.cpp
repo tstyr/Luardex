@@ -74,8 +74,8 @@ void App::settingsCommand(int id,int event) {
         if(id==launcherFavoritesSetting){
             showTool(Tool::apps);
             if(tool&&toolType==Tool::apps){
-                gridFilter=launcher::Filter::favorites;
-                gridOrder=launcher::Order::favorites;
+                launcherUi.gridFilter=launcher::Filter::favorites;
+                launcherUi.gridOrder=launcher::Order::favorites;
                 filterGrid();
             }
             return;

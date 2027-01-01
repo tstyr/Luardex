@@ -285,7 +285,7 @@ void App::animate() {
         if(animationsEnabled())scrollSettings(*pane,pane->motion.advance(scrollTime));
         else settleScroll(*pane);
     }
-    if(motion.active()||dropdownVisual.motion.started||mediaUi.waveMoving||launcherStarted||searchReveal||dockUi.moveStarted||gridScrollMotion.active||weatherUi.hourSlide||launcherFading()||
+    if(motion.active()||dropdownVisual.motion.started||mediaUi.waveMoving||launcherUi.started||searchReveal||dockUi.moveStarted||launcherUi.gridScrollMotion.active||weatherUi.hourSlide||launcherFading()||
         settingsNav.motion.active()||settingsBody.motion.active()||noticePane.stackMotion.started||
         mediaUi.ambient.active()||(wallpaper&&wallpaper->fading()))scheduleFrame();
     if(!frameArmed){
@@ -293,8 +293,8 @@ void App::animate() {
         finishNoticeStack();
         if(wallpaper&&wallpaper->fading())wallpaper->cancelFade();
         frameDue=0;weatherUi.hourSlide.reset();
-        if(gridScrollMotion.active)scrollGrid(gridScrollTarget,false);
-        if(launcherStarted)finishLauncherMotion();
+        if(launcherUi.gridScrollMotion.active)scrollGrid(launcherUi.gridScrollTarget,false);
+        if(launcherUi.started)finishLauncherMotion();
         if(searchReveal){
             searchReveal.reset();searchRevealAmount=1.;
             if(toolList)InvalidateRect(toolList,nullptr,FALSE);

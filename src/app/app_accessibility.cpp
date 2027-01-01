@@ -64,7 +64,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
     }
     // The dots of the launcher on the whole screen: one page each, and the one on screen is selected.
     if(parent==tool&&launcherScreen()&&id>=gridDotId&&id<gridDotId+launcher::dotLimit)
-        return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(screenDots.text||id-gridDotId==gridOffset?STATE_SYSTEM_SELECTED:0)};
+        return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(launcherUi.screenDots.text||id-gridDotId==launcherUi.gridOffset?STATE_SYSTEM_SELECTED:0)};
     if(widgetPanel&&parent==widgetPanel){
         const bool chosen=GetPropW(control,L"DesktopExtension.SettingSelected")!=nullptr;
         if(id<20)return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(chosen?STATE_SYSTEM_SELECTED:0)};
@@ -116,19 +116,19 @@ std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
                 pane.motion={};
                 scrollSettings(pane,position);
             }});
-    if(window==gridViewport)
+    if(window==launcherUi.gridViewport)
         return answerScroll(window,w,l,{
             [this](HWND)->AccessibleScroll{
                 // The pages lie side by side for the eye; to a reader they are one list, a page high each.
                 if(launcherScreen()){
-                    const int page=std::max(1,static_cast<int>(height(gridPages.grid)));
-                    return {gridOffset*page,page,gridPages.pages()*page,page};
+                    const int page=std::max(1,static_cast<int>(height(launcherUi.gridPages.grid)));
+                    return {launcherUi.gridOffset*page,page,launcherUi.gridPages.pages()*page,page};
                 }
-                return {gridOffset,gridLayout.height,gridLayout.height+gridLayout.maximum(),std::max(1,gridLayout.height/4)};
+                return {launcherUi.gridOffset,launcherUi.gridLayout.height,launcherUi.gridLayout.height+launcherUi.gridLayout.maximum(),std::max(1,launcherUi.gridLayout.height/4)};
             },
             [this](HWND,int position){
                 if(launcherScreen()){
-                    const int page=std::max(1,static_cast<int>(height(gridPages.grid)));
+                    const int page=std::max(1,static_cast<int>(height(launcherUi.gridPages.grid)));
                     position=(position+page/2)/page;
                 }
                 scrollGrid(position,false);

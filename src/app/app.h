@@ -17,6 +17,7 @@
 #include "app/tool/launcher_pages.h"
 #include "app/tool/launcher_backdrop.h"
 #include "app/tool/launcher_icons.h"
+#include "app/tool/launcher_state.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "app/appbar_state.h"
@@ -237,11 +238,9 @@ private:
     void updateLauncherFonts();
     void releaseLauncherFonts();
     void launcherDpiChanged(UINT next,RECT bounds);
-    RECT browserBounds{}; // Where the launcher stands again after a search.
-    std::vector<AppItem> visibleGrid;
     bool searchVisible() const { return toolType==Tool::search||appSearch; }
     bool globalSearch() const {
-        return toolType==Tool::search||(gridFolders.empty()&&gridFilter==launcher::Filter::all);
+        return toolType==Tool::search||(launcherUi.gridFolders.empty()&&launcherUi.gridFilter==launcher::Filter::all);
     }
     void beginAppSearch();
     void endAppSearch();
@@ -911,26 +910,8 @@ private:
     HWND fullscreenWindow{}; // The full-screen window that suppressed the bar on the primary monitor.
     void settleDesktop();
     int page{},scenarioStep{},galleryPage{};
-    struct GridFolder {
-        AppItem item;
-        int parentOffset{};
-        std::wstring parentQuery;
-    };
-    HWND gridViewport{},gridScroll{},gridTooltip{};
-    int gridThumbGrab{-1}; // Where the pointer holds the scroll thumb, while it is dragged.
-    bool gridScrollHover{};
+    LauncherUi launcherUi;
     static LRESULT CALLBACK gridScrollSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
-    std::vector<HWND> gridButtons;
-    std::vector<AppItem> gridMatches; // The items of the list, without those of folded sections.
-    // The sections of the list; empty without headings. kind is set where a heading of launcher::SectionKind
-    // starts, letter where a group of the list of all apps does.
-    struct GridSection {
-        size_t first{},count{};
-        int kind{-1};
-        std::wstring letter;
-    };
-    std::vector<GridSection> gridSections;
-    std::array<HWND,launcher::sectionKinds> gridHeadings{};
     int gridHeadingHeight(const GridSection& section) const;
     int gridGutter() const;
     int gridViewportWidth() const;
@@ -942,69 +923,25 @@ private:
     void toggleGridSection(int kind);
     void drawGridLetters(HDC dc,const RECT& dirty);
     void focusGridItem(size_t at);
-    // How often and when apps were opened from the launcher. Nothing is read or written in safe mode.
-    std::vector<LauncherUse> launcherUses;
-    bool launcherUsesRead{};
     void forgetLauncherUses();
     std::vector<std::wstring> recentTargets() const;
-    std::vector<GridFolder> gridFolders;
-    std::unordered_map<std::wstring,std::vector<std::wstring>> gridFolderIcons;
-    launcher::Layout gridLayout;
-    launcher::Filter gridFilter{};
-    launcher::Order gridOrder{};
-    size_t gridFirst{};
-    int gridOffset{},gridScrollTarget{},gridWheelRemainder{};
-    // Runs with the frame clock of App::animate().
-    launcher::ScrollMotion gridScrollMotion;
-    std::chrono::steady_clock::time_point gridScrollFrame;
-    // Tiles cut off by the edge of the list show another strip in every frame. While it moves they are drawn
-    // once and copied from there.
-    struct GridPicture {
-        HBITMAP bitmap{};
-        UINT state{};
-        double level{};
-        GridPicture()=default;
-        GridPicture(const GridPicture&)=delete;
-        GridPicture& operator=(const GridPicture&)=delete;
-        ~GridPicture(){if(bitmap)DeleteObject(bitmap);}
-    };
-    std::unordered_map<HWND,GridPicture> gridPictures;
-    void stopGridScroll() { gridScrollMotion={};gridPictures.clear(); }
+    void stopGridScroll() { launcherUi.gridScrollMotion={};launcherUi.gridPictures.clear(); }
     void paintGridTile(const DRAWITEMSTRUCT& item);
-    // Hover and press levels, and the focus of the search field, for the controls that are away from rest.
-    struct ControlFade {
-        double level{}, target{};
-        std::chrono::steady_clock::time_point last;
-    };
-    std::unordered_map<HWND,ControlFade> launcherFades;
     double launcherLevel(HWND control,double target);
     void repaintLauncherControl(HWND control);
-    // The old content of the list fades out over the new one, in a window that lets the mouse through.
-    ui::Crossfade gridFade;
-    std::optional<std::chrono::steady_clock::time_point> gridFadeStarted; // Empty until its first frame.
-    int gridFadeOffset{};
     void beginGridFade();
     void endGridFade();
-    // The scroll bar shows while it is used and then fades away.
-    double gridBarLevel{},gridBarTarget{};
-    std::chrono::steady_clock::time_point gridBarFrame;
-    bool gridBarStays{}; // Windows or high contrast asks for scroll bars that do not hide.
     void showGridBar();
     void fadeGridBar(double target);
     bool launcherFading() const;
     void animateLauncherFades();
     void finishLauncherFades();
     void stopLauncherFades();
-    bool gridBindingsDirty{}, gridMenuOpen{};
-    // The launcher fades with the frame clock of App::animate(); nothing here means that it is at rest.
-    std::optional<ui::motion::Clock> launcherStarted;
-    double launcherAlpha{1.0},launcherAlphaFrom{1.0};
-    BYTE launcherOpacity() const { return static_cast<BYTE>(std::lround(launcherAlpha*255)); }
+    BYTE launcherOpacity() const { return static_cast<BYTE>(std::lround(launcherUi.alpha*255)); }
     void startLauncherMotion();
     void animateLauncher();
     void finishLauncherMotion();
     void presentLauncher();
-    std::wstring gridTooltipText;
     void buildLauncher();
     void filterGrid();
     void showGridOffset(int offset);
@@ -1033,20 +970,7 @@ private:
     launcher::Chrome launcherChrome() const;
     std::wstring launcherCaption() const; // What the list is narrowed or reordered by; empty for the plain list.
     void positionGrid();
-    // The launcher that covers the screen (Config::launcherStyle 0): pages of tiles on a blurred picture of the
-    // wallpaper. gridOffset is the number of the page there, and gridFirst the first item on it.
-    bool launcherFull{}; // Decided when the launcher opens; a change of the setting applies from the next time.
-    bool launcherScreen() const { return launcherFull&&toolType==Tool::apps; }
-    launcher::Pages gridPages; // Of the root, or of the folder that is open.
-    launcher::Folder screenFolder;
-    launcher::Dots screenDots;
-    RECT screenContent{};        // What the bar and the Dock left free when it was laid out, in the window.
-    size_t screenKeep{SIZE_MAX}; // The item whose page is shown again after a new layout.
-    std::vector<HWND> gridDots;
-    launcher::WheelPager gridWheel;
-    // A press that may become a drag of the pages. from is the tile under it, or nothing on empty ground.
-    // inert: on a card, where letting go closes nothing.
-    struct ScreenPress { bool held{},dragging{},inert{}; HWND from{}; POINT start{},last{}; DWORD lastTime{}; double speed{},origin{}; } screenPress;
+    bool launcherScreen() const { return launcherUi.full&&toolType==Tool::apps; }
     RECT launcherContent() const;
     std::wstring screenCaption() const;
     RECT screenResults(int statusHeight) const;
@@ -1074,40 +998,15 @@ private:
     void closeLauncherScreen();
     ScreenPress takeScreenPress();
     void endScreenPress(bool settle=false);
-    // A press that met pictures on their way was dropped. The next press on a tile then comes as the second of
-    // a double click, and the button going up after a dropped press of the right button opens no menu.
-    bool screenPressDropped{},screenMenuDropped{};
     bool settleScreenForPress(const MSG& msg,bool onPages);
-    // The picture behind it. The large one lives only while the launcher is open.
-    launcher::Backdrop backdropLoader;
-    launcher::Backdrop::Picture backdropPicture;
-    HDC backdropDc{};
-    HGDIOBJ backdropOld{};
-    unsigned backdropAsked{};
-    launcher::BackdropTone backdropTone{};
     bool backdropWanted() const;
     void requestBackdrop();
     void showBackdrop(unsigned number,launcher::BackdropTrouble trouble);
     void awaitBackdrop();
-    std::chrono::steady_clock::time_point backdropAskedAt;
-    launcher::BackdropPatience backdropPatience;
     void dropBackdropPicture();
     void releaseBackdrop();
-    ui::Crossfade backdropFade; // A picture that comes after the launcher is shown lets the plain look through.
-    std::optional<std::chrono::steady_clock::time_point> backdropFadeStarted;
-    // Movement there: pictures on a stage above the window, which has its final look underneath and shows
-    // nothing of what the pictures stand for until they are at rest.
-    ui::MotionStage screenStage;
-    struct ScreenPicture { RECT area{}; ui::MotionStage::Paint paint; };
     std::optional<ScreenPicture> screenPicture(int page);
     bool openScreenStage();
-    struct PageSlide {
-        launcher::PageStrip strip;
-        std::vector<std::pair<int,int>> layers; // A page and the number of its picture.
-        ui::motion::Clock clock;
-        bool active{};
-    } pageSlide;
-    bool gridBlank{}; // The tiles show nothing: pictures of the pages move above them.
     bool syncPageSlide();
     bool placePageSlide();
     bool slideGridPages(int page);
@@ -1115,22 +1014,6 @@ private:
     void holdGridPages();
     void dragGridPages(int moved);
     void releaseGridPages(int moved,double speed);
-    struct ScreenSwap {
-        // The launcher that opens has a picture for every row of its page, the one that closes a single one.
-        // lift: how far below its place it is; shown: how much of it can be seen. from: where it turned round.
-        struct Row { int layer; RECT area; double lift{},shown{},liftFrom{},shownFrom{}; };
-        std::vector<Row> rows;
-        int lift{}; // How far below its place the content starts, or ends when it leaves.
-        bool leaving{},turned{},whole{}; // turned: it comes back from where it was. whole: one picture.
-        bool prepared{},active{};
-        int out{-1},in{-1};
-        RECT outArea{},inArea{};
-        double outScale{1},inScale{1};
-        POINT focus{};
-        int duration{1};
-        ui::motion::Clock clock;
-    } screenSwap;
-    bool screenVeil{}; // Nothing between the field and the dots is shown: pictures of it change places.
     std::pair<size_t,size_t> screenRowItems(int row) const;
     int addScreenRow(int row,const RECT& area);
     bool addScreenRows();
@@ -1143,52 +1026,20 @@ private:
     void animateScreenMotion();
     void stopScreenMotion(bool repaint);
     void startScreenShow();
-    // The icon and the name of a tile as a picture with transparency, by the target of its item. Kept only
-    // while the launcher covers the screen, and for no more than the pages around the one on screen.
-    // used: when it was last asked for, by screenTileUse.
-    // face: what a folder was painted with, which follows the picture behind the launcher.
-    struct ScreenTile { HBITMAP bitmap{}; DWORD* pixels{}; AppItem item; unsigned long long used{}; COLORREF face{CLR_INVALID}; };
-    unsigned long long screenTileUse{};
-    size_t screenTileReach{}; // The most tiles a page has had since the pictures were last thrown away.
     void trimScreenTiles(size_t keep);
-    // What the pictures were painted for. They are all painted anew when any of it changes.
-    struct ScreenTileStamp {
-        int width{},height{},icon{};
-        COLORREF text{},card{},accent{},quiet{};
-        HFONT font{};
-        bool operator==(const ScreenTileStamp&) const=default;
-    } screenTileStamp;
-    std::unordered_map<std::wstring,ScreenTile> screenTiles;
     const ScreenTile* screenTile(const AppItem& entry);
     void clearScreenTiles();
     void forgetScreenTiles(const std::vector<std::wstring>& targets);
     void drawScreenContent(HDC dc,const AppItem& entry,RECT bounds,int pressed);
     // ui::paintTransparent for whatever shows icons: both of its drawings get the same ones.
     bool paintScreenIcons(DWORD* pixels,int wide,int tall,const std::function<void(HDC,COLORREF)>& draw);
-    launcher::HeldIcons heldIcons;
     bool paintScreenTiles(DWORD* pixels,int wide,int tall,int sheet,POINT origin,bool over);
     ui::MotionStage::Paint screenPagePaint(int sheet);
-    // Icons above the size that is kept (DockImages::keptSide), loaded for the tiles that are drawn larger.
-    launcher::SharpIcons sharpIcons;
-    std::unordered_set<std::wstring> sharpAsked;
     void showSharpIcons();
     void warmScreenTiles();
-    // The icons of the launcher that covers the screen, at the size of its tiles. When it has been closed for a
-    // while, they are packed, and the icons that the app keeps at 128 pixels are let go.
-    launcher::IconShelf launcherShelf;
-    struct ShelfRest {
-        std::vector<launcher::IconShelf::Want> first; // What the first page showed last.
-        int side{};                                   // The size of its icons and the room for them.
-        size_t budget{};
-    } shelfRest;
-    // Until the launcher has all that it shows first, also where it has not been opened yet.
-    launcher::IconsAhead launcherAhead;
-    bool launcherOpened{}; // It has covered the screen since the start.
     void loadLauncherAhead();
     std::vector<launcher::IconShelf::Want> firstScreenWants();
     launcher::Pages measureRootPages(const RECT& content) const;
-    std::unordered_set<std::wstring> gridImagesAsked;     // Asked for since the page on screen was shown.
-    int launcherRestTries{};                              // Since the launcher closed, with icons still on their way.
     int shelfTileSide() const;
     int shelfSmallSide() const;
     size_t shelfBudget() const;
@@ -1196,8 +1047,6 @@ private:
     void shelveLauncherIcons(const std::vector<std::wstring>& targets);
     void askGridImagesLeft();
     void restLauncherIcons();
-    // The names under the icons, 13 DIP: between the small and the normal text of the app.
-    struct ScreenLabel { HFONT face{},from{}; int size{}; } screenLabel;
     HFONT screenLabelFont();
     unsigned displayHz{60};
     HANDLE frameClock{};
@@ -1720,7 +1569,6 @@ private:
     RECT settingsRoom(HWND window) const;
     void fitSettings();
     std::optional<RECT> launcherRoom() const;
-    bool launcherMoved{}; // The display changed under an open launcher: the next tick places it once more.
     void buildTool();
     void buildSettings();
     bool settingsMotion() const;
