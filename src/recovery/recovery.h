@@ -133,8 +133,8 @@ constexpr ULONGLONG guardPatience = 15000;
 constexpr bool guardRetries(int failures, ULONGLONG waited, bool successor) {
     return failures < 3 || (waited < guardPatience && !successor);
 }
-// instanceMutex: held by a running Luardex.
-int runGuard(DWORD pid, ULONGLONG created, const wchar_t* instanceMutex);
+// launch: the number of this guard among those the process started. instanceMutex: held by a running Luardex.
+int runGuard(DWORD pid, ULONGLONG created, unsigned launch, const wchar_t* instanceMutex);
 bool taskbarVisible();
 ShellSnapshot shellSnapshot();
 }

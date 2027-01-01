@@ -36,8 +36,8 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
     const auto matchesProfile=[&](HWND window){
         return (GetPropW(window,developmentBarProperty)!=nullptr)==(*profile==DataProfile::development);
     };
-    if(args.size()==3&&args[0]==L"--guard"){
-        try{return runGuard(std::stoul(args[1]),std::stoull(args[2]),instanceMutex);}catch(...){return 2;}
+    if(args.size()==4&&args[0]==L"--guard"){
+        try{return runGuard(std::stoul(args[1]),std::stoull(args[2]),std::stoul(args[3]),instanceMutex);}catch(...){return 2;}
     }
     if(args.size()==1&&args[0]==L"--restore-windows"){
         auto existing=FindWindowW(barClass,nullptr);
