@@ -20,11 +20,15 @@ std::optional<bool> shellJapaneseMode(std::wstring_view name);
 
 // Reading the mode asks other processes, and the user changes it through input. So it is read every 100 ms
 // only while there was input within the last second, and otherwise when the application asks (once a second).
+// To notice new input, the reader wakes at the same pace for a few seconds and then less often: the first change of
+// the mode after a pause shows up to 250 ms later instead of 100 ms.
 // Explorer's indicator is searched for every second while there is input, and every ten seconds without it.
 constexpr DWORD imeInputRecentMs=1000;
 constexpr ULONGLONG imeRescanMs=1000,imeIdleRescanMs=10000;
 // Both are GetTickCount values; the difference stays right when the counter wraps.
 inline bool imeInputRecent(DWORD now,DWORD lastInput){return now-lastInput<imeInputRecentMs;}
+constexpr DWORD imeWakeMs=100,imeIdleWakeMs=250,imeIdleAfterMs=5000;
+inline DWORD imeWakeInterval(DWORD now,DWORD lastInput){return now-lastInput<imeIdleAfterMs?imeWakeMs:imeIdleWakeMs;}
 
 // unknown: no foreground window, or its mode has not been read yet. unreadable: it was asked and gave no answer.
 enum class ImeReading { unknown, unreadable, notJapanese, alphanumeric, japanese };

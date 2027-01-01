@@ -223,6 +223,9 @@ void checkImeInputTimes() {
     require(!dx::imeInputRecent(6000, 5000), "a second without input ends the quick reading");
     require(dx::imeInputRecent(200, 0xFFFFFF00u), "the tick counter may wrap between the input and now");
     require(!dx::imeInputRecent(1000, 0xFFFFFF00u), "old input stays old across the wrap");
+    require(dx::imeWakeInterval(9999, 5000) == dx::imeWakeMs, "a short pause keeps the quick pace");
+    require(dx::imeWakeInterval(10000, 5000) == dx::imeIdleWakeMs, "a longer pause wakes the reader less often");
+    require(dx::imeWakeInterval(200, 0xFFFFFF00u) == dx::imeWakeMs, "the pace is right across the wrap");
 }
 
 void checkImeIndicatorState() {
