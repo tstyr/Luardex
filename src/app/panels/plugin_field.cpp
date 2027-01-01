@@ -194,7 +194,7 @@ void App::openWidgetField(DeskWidget& widget,ViewNode node) {
     }
     const auto previous=GetForegroundWindow();
     // Not owned by the widget: activating it would bring the desktop that owns the widget forward, too.
-    const auto window=CreateWindowExW(WS_EX_TOOLWINDOW,fieldClass,node.text.c_str(),WS_POPUP|WS_CLIPCHILDREN,
+    const auto window=CreateWindowExW(WS_EX_TOOLWINDOW|(widgetUi.backdrop?WS_EX_TOPMOST:0),fieldClass,node.text.c_str(),WS_POPUP|WS_CLIPCHILDREN,
         0,0,1,1,nullptr,nullptr,instance(),this);
     if(!window){log(L"Widget field window could not be created");return;}
     widgetUi.field={window,nullptr,&widget,node.id,previous,node.typed};

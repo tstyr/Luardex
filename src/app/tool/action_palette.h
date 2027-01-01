@@ -96,7 +96,7 @@ inline int paletteFit(std::wstring_view typed,std::wstring_view name) {
 
 enum class PaletteCommandId {
     audioOutput,mute,wallpaperPause,wallpaperResume,wallpaperNext,scene,privacy,theme,pluginStore,widgetArrange,
-    settings,restoreTaskbar,diagnostics
+    settings,restoreTaskbar,diagnostics,widgetRaise
 };
 // One of the values a command takes, as "ゲーム" of "シーン".
 struct PaletteChoice {
@@ -122,7 +122,7 @@ inline constexpr std::array<PaletteChoice,6> paletteScenes{{
 inline constexpr std::array<PaletteChoice,3> paletteThemes{{
     {L"toggle",L"切り替え",{L"切り替え",L"toggle",L"切替"}},{L"light",L"ライト",{L"ライト",L"light"}},
     {L"dark",L"ダーク",{L"ダーク",L"dark"}}}};
-inline constexpr std::array<BuiltInPaletteCommand,13> paletteCommands{{
+inline constexpr std::array<BuiltInPaletteCommand,14> paletteCommands{{
     {PaletteCommandId::audioOutput,L"audio-output",L"出力デバイス",L"音声の出力先の一覧を開きます",
         {L"出力",L"output",L"audio-output",L"音声出力",L"audio"},nullptr,0,true},
     {PaletteCommandId::mute,L"mute",L"ミュート",L"全体の音量の消音を切り替えます",{L"ミュート",L"mute",L"消音"}},
@@ -142,6 +142,8 @@ inline constexpr std::array<BuiltInPaletteCommand,13> paletteCommands{{
         {L"プラグインストア",L"store",L"plugin-store",L"プラグイン",L"ストア",L"plugins"}},
     {PaletteCommandId::widgetArrange,L"widget-arrange",L"ウィジェット配置",L"デスクトップのウィジェットを並べ直します",
         {L"ウィジェット配置",L"widgets",L"widget-arrange",L"ウィジェット"}},
+    {PaletteCommandId::widgetRaise,L"widget-raise",L"ウィジェットを手前に",L"デスクトップのウィジェットを、ほかのウィンドウの手前に出します",
+        {L"ウィジェットを手前に",L"peek",L"widget-raise",L"ウィジェット 手前"}},
     {PaletteCommandId::settings,L"settings",L"設定",L"Luardex の設定を開きます",{L"設定",L"settings"}},
     {PaletteCommandId::restoreTaskbar,L"restore-taskbar",L"タスクバー復旧",L"Windows 標準のタスクバーを表示します",
         {L"タスクバー復旧",L"restore",L"restore-taskbar",L"タスクバー",L"復旧",L"taskbar"}},

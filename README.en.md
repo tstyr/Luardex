@@ -125,6 +125,7 @@ The files are not signed, so Windows may show a warning when you start them. To 
 | To do this | Use |
 | --- | --- |
 | Open search | `Ctrl` + `Alt` + `Space` |
+| Bring the widgets forward | `Ctrl` + `Alt` + `W` |
 | Open the app list | The leftmost button of the dock |
 | Open the settings | Right-click the top bar, 「設定」 |
 | Show the standard taskbar | `Ctrl` + `Alt` + `Shift` + `F12` |

@@ -17,12 +17,12 @@ inline constexpr wchar_t settingsPaneClass[] = L"DesktopExtension.SettingsViewpo
 inline constexpr wchar_t developmentBarProperty[] = L"DesktopExtension.DevelopmentProfile";
 inline constexpr wchar_t instanceMutex[] = L"Local\\DesktopExtension.ShellHost";
 // A running instance receives routes by number, so new names go at the end.
-inline constexpr std::array<std::wstring_view,31> routes{L"settings",L"search",L"apps",L"control",L"media",
+inline constexpr std::array<std::wstring_view,32> routes{L"settings",L"search",L"apps",L"control",L"media",
     L"notifications",L"wallpaper",L"weather",L"monitor",L"mixer",L"gallery",L"dock",
     L"settings-general",L"settings-appearance",L"settings-bar",L"settings-dock",L"settings-wallpaper",
     L"settings-widgets",L"settings-media",L"settings-notifications",L"settings-weather",L"settings-monitor",
     L"settings-shortcuts",L"settings-performance",L"settings-recovery",L"settings-about",L"calendar",
-    L"settings-plugins",L"settings-launcher",L"plugin-store",L"activity"};
+    L"settings-plugins",L"settings-launcher",L"plugin-store",L"activity",L"widgets"};
 inline unsigned routeNumber(const std::wstring& name) {
     auto found=std::find(routes.begin(),routes.end(),name);
     return found==routes.end()?0u:static_cast<unsigned>(found-routes.begin())+1;
@@ -148,6 +148,8 @@ inline constexpr int widgetLookCorner=1, widgetLookFainter=5, widgetLookStronger
 // On the performance page: fewer drawings of the widgets of plugins while Windows saves battery, and none while a
 // window hides them.
 inline constexpr int widgetSaverSetting=275, widgetPauseSetting=276;
+inline constexpr int widgetKeySetting=298; // On the widgets page: the key that brings them to the front.
+inline constexpr int widgetHotKey=5; // For RegisterHotKey, beside 1 to 4 of App::init().
 // The Dock's height, its distance from the edge it stands on, and how far its shadow reaches, in DIP.
 inline constexpr int dockHeight=67, dockMargin=8, dockFringe=11;
 // Settings commands of the debug page.

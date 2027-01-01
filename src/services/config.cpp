@@ -336,6 +336,7 @@ Config interpret(const JsonObject& json) {
     flag(L"showTrayApps", c.showTrayApps);
     flag(L"widgetSaver", c.widgetSaver);
     flag(L"widgetPause", c.widgetPause);
+    flag(L"widgetKey", c.widgetKey);
     text(L"pauseExecutable", c.game);
     text(L"continueExecutable", c.keepPlaying);
     text(L"video", c.video);
@@ -438,7 +439,7 @@ std::string serialize(const Config& c) {
     flag(L"showNotifications", c.showNotifications); flag(L"hideNoticeText", c.hideNoticeText);
     json.SetNamedValue(L"quietNotices", strings(c.quietNotices));
     flag(L"showAdditionalClocks", c.showAdditionalClocks); flag(L"showTrayApps", c.showTrayApps);
-    flag(L"widgetSaver", c.widgetSaver); flag(L"widgetPause", c.widgetPause);
+    flag(L"widgetSaver", c.widgetSaver); flag(L"widgetPause", c.widgetPause); flag(L"widgetKey", c.widgetKey);
     json.SetNamedValue(L"layoutMode",JsonValue::CreateNumberValue(c.layoutMode));
     flag(L"autoScene", c.autoScene);
     for(size_t i=0;i<c.layoutApps.size();++i)text((L"layoutApp"+std::to_wstring(i)).c_str(),c.layoutApps[i]);

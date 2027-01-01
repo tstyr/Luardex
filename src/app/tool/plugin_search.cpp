@@ -88,6 +88,10 @@ std::vector<App::PluginSearchRow> App::pluginSearchRows() const {
             case PaletteCommandId::widgetArrange:
                 if(full||arrangingOff())told=L"いまはウィジェットを並べ直せません";
                 break;
+            case PaletteCommandId::widgetRaise:
+                if(full||arrangingOff())told=L"今のシーンではウィジェットを表示しません";
+                else if(!anyWidgetPlaced())told=L"ウィジェットを置いていません。設定を開きます";
+                break;
             default:break;
             }
             if(!row.completion.empty())told+=L"  ·  選ぶと候補を表示します";

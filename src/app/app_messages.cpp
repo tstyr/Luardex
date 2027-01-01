@@ -963,6 +963,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         else if(w==2)showTool(Tool::search);
         else if(w==3)taskbar(true);
         else if(w==4)showTool(Tool::settings);
+        else if(w==widgetHotKey)toggleRaisedWidgets();
         return 0;
     case ui::WM_SURFACE_OBJECT:{
         const auto* query=ui::surfaceObjectQuery();
@@ -1172,6 +1173,7 @@ void App::openRoute(unsigned route) {
     if(route==3){showTool(Tool::apps);return;}
     if(route==11){page=4;showTool(Tool::settings);return;}
     if(route==routeNumber(L"plugin-store")){showPluginStore();return;}
+    if(route==routeNumber(L"widgets")){closeTool();toggleRaisedWidgets();return;}
     if(route==routeNumber(L"activity")){
         if(tool)DestroyWindow(tool);
         setPanel(Panel::control,0,ControlPage::activity);
