@@ -56,13 +56,14 @@ struct ControlLayout {
     static constexpr int width=380,side=16;
     ControlBox settings{328,12,36,36},network{side,62,168,60},bluetooth{196,62,168,60},
         quick{side,134,348,84},volume{side,230,300,controlLevelHeight},mute{324,230,controlLevelHeight,controlLevelHeight},
-        brightness{side,280,348,controlLevelHeight},battery{287,23,33,14}; // The mark, left of the settings button.
+        brightness{side,280,348,controlLevelHeight},battery{243,23,33,14}; // The mark, left of the header's buttons.
+    ControlBox store{284,12,36,36}; // The plugin store button, left of the settings button.
     std::array<ControlBox,controlActions.size()> actions{}; // Click areas: a circle and its caption.
     ControlBox pluginTitle{20,0,240,28},pluginAll{268,0,96,28};
     std::array<ControlBox,4> plugins{}; // Two to a row, as the connections.
     ControlBox sceneRow{side,230,348,32};
     std::array<ControlBox,sceneOrder.size()> scenes{}; // Click areas side by side in that row.
-    bool showBattery{},showScenes{};
+    bool showBattery{},showScenes{},showStore{true};
     size_t cards{};     // Plugin actions on cards. The others are reached through pluginAll.
     bool all{},allOnTop{}; // pluginAll is shown; at the top left, where no row for it fits below.
     int height{};
@@ -71,9 +72,12 @@ struct ControlLayout {
 // room is what the panel can show below the bar. What does not fit gives way in this order: rows of
 // plugin cards, the row that leads to their list (its button moves up to the top left). The levels, the
 // battery and a way to every action stay. The row of scenes only takes room that nothing else wants: the settings
-// have the same choice.
-inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTiles,int room=INT_MAX,bool scenes=false) {
+// have the same choice. Without a store to offer, the battery moves up to the settings button.
+inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTiles,int room=INT_MAX,bool scenes=false,
+    bool store=true) {
     ControlLayout to;
+    to.showStore=store;
+    if(!store)to.battery.x=287;
     for(int i=0;i<static_cast<int>(to.actions.size());++i){
         const int left=16+348*i/5,right=16+348*(i+1)/5;
         to.actions[i]={left,144,right-left,68};

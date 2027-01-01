@@ -46,9 +46,9 @@ int shapeValue(int which,int corner,int card,int spacing,int opacity) {
 
 void App::showDebugAppearance() {
     if(!debugMenuShown())return;
-    if(debugAppearance){
-        ShowWindow(debugAppearance,SW_SHOWNORMAL);
-        SetForegroundWindow(debugAppearance);
+    if(debugUi.appearance){
+        ShowWindow(debugUi.appearance,SW_SHOWNORMAL);
+        SetForegroundWindow(debugUi.appearance);
         return;
     }
     static bool classReady=false;
@@ -62,24 +62,24 @@ void App::showDebugAppearance() {
     const DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;
     RECT frame{0,0,p(windowWidth),std::min(p(windowHeight),height(screen.rcWork)-p(40))};
     AdjustWindowRectExForDpi(&frame,style,FALSE,0,dpi);
-    debugAppearance=CreateWindowExW(0,appearanceClass,L"Luardex 見た目エディタ",style,
+    debugUi.appearance=CreateWindowExW(0,appearanceClass,L"Luardex 見た目エディタ",style,
         screen.rcWork.right-width(frame)-p(40),screen.rcWork.top+p(40),width(frame),height(frame),nullptr,nullptr,instance(),this);
-    if(!debugAppearance){log(L"Debug appearance window could not be created");return;}
+    if(!debugUi.appearance){log(L"Debug appearance window could not be created");return;}
     const BOOL dark=!lightTheme();
-    DwmSetWindowAttribute(debugAppearance,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
-    debugEditLight=lightTheme();
-    button(debugAppearance,L"ライト",lightId,0,0,1);
-    button(debugAppearance,L"ダーク",darkId,0,0,1);
-    button(debugAppearance,L"すべて元に戻す",resetId,0,0,1);
-    button(debugAppearance,L"値をコピー",copyId,0,0,1);
+    DwmSetWindowAttribute(debugUi.appearance,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
+    debugUi.editLight=lightTheme();
+    button(debugUi.appearance,L"ライト",lightId,0,0,1);
+    button(debugUi.appearance,L"ダーク",darkId,0,0,1);
+    button(debugUi.appearance,L"すべて元に戻す",resetId,0,0,1);
+    button(debugUi.appearance,L"値をコピー",copyId,0,0,1);
     for(int i=0;i<static_cast<int>(colorNames.size());++i){
-        button(debugAppearance,L"",swatchBase+i,0,0,1);
-        const auto edit=child(debugAppearance,L"EDIT",L"",hexBase+i,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL|ES_UPPERCASE);
+        button(debugUi.appearance,L"",swatchBase+i,0,0,1);
+        const auto edit=child(debugUi.appearance,L"EDIT",L"",hexBase+i,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL|ES_UPPERCASE);
         if(edit)SendMessageW(edit,EM_SETLIMITTEXT,7,0);
-        button(debugAppearance,L"戻す",colorResetBase+i,0,0,1);
+        button(debugUi.appearance,L"戻す",colorResetBase+i,0,0,1);
     }
     const auto face=CreateWindowExW(0,WC_COMBOBOXW,L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST|CBS_HASSTRINGS,
-        0,0,1,1,debugAppearance,reinterpret_cast<HMENU>(static_cast<INT_PTR>(faceId)),instance(),nullptr);
+        0,0,1,1,debugUi.appearance,reinterpret_cast<HMENU>(static_cast<INT_PTR>(faceId)),instance(),nullptr);
     if(face){
         SendMessageW(face,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
         if(!lightTheme())SetWindowTheme(face,L"DarkMode_CFD",nullptr);
@@ -88,7 +88,7 @@ void App::showDebugAppearance() {
         if(faces.empty())log(L"Debug appearance: installed fonts could not be listed");
     }
     const auto addSlider=[&](int id,int low,int high){
-        const auto control=child(debugAppearance,TRACKBAR_CLASSW,L"",id,0,0,1,1,WS_TABSTOP|TBS_NOTICKS);
+        const auto control=child(debugUi.appearance,TRACKBAR_CLASSW,L"",id,0,0,1,1,WS_TABSTOP|TBS_NOTICKS);
         if(!control)return;
         SetWindowSubclass(control,sliderSkin,0,reinterpret_cast<DWORD_PTR>(this));
         SendMessageW(control,TBM_SETRANGE,TRUE,MAKELPARAM(low,high));
@@ -97,14 +97,14 @@ void App::showDebugAppearance() {
     for(int i=0;i<static_cast<int>(shapes.size());++i)addSlider(shapeBase+i,shapes[static_cast<size_t>(i)].low,shapes[static_cast<size_t>(i)].high);
     layoutDebugAppearance();
     syncDebugAppearance();
-    ShowWindow(debugAppearance,SW_SHOWNORMAL);
+    ShowWindow(debugUi.appearance,SW_SHOWNORMAL);
     log(L"Debug appearance window opened");
 }
 
 void App::layoutDebugAppearance() {
-    if(!debugAppearance)return;
+    if(!debugUi.appearance)return;
     const auto place=[&](int id,int x,int y,int w,int h){
-        if(const auto control=GetDlgItem(debugAppearance,id))
+        if(const auto control=GetDlgItem(debugUi.appearance,id))
             SetWindowPos(control,nullptr,p(x),p(y),p(w),p(h),SWP_NOZORDER|SWP_NOACTIVATE);
     };
     place(lightId,24,96,90,32);place(darkId,118,96,90,32);
@@ -127,17 +127,17 @@ void App::layoutDebugAppearance() {
 
 // Puts the edited values, or the settings' where nothing is edited, into the controls.
 void App::syncDebugAppearance() {
-    if(!debugAppearance)return;
-    const auto colors=paletteFor(debugEditLight,false);
+    if(!debugUi.appearance)return;
+    const auto colors=paletteFor(debugUi.editLight,false);
     for(int i=0;i<static_cast<int>(colorNames.size());++i){
         const auto text=debug::formatColor(colorOf(colors,static_cast<size_t>(i)));
-        const auto edit=GetDlgItem(debugAppearance,hexBase+i);
+        const auto edit=GetDlgItem(debugUi.appearance,hexBase+i);
         if(edit&&GetFocus()!=edit&&windowText(edit)!=text)SetWindowTextW(edit,text.c_str());
-        if(const auto swatch=GetDlgItem(debugAppearance,swatchBase+i))InvalidateRect(swatch,nullptr,FALSE);
-        if(const auto reset=GetDlgItem(debugAppearance,colorResetBase+i))
-            EnableWindow(reset,appearanceEdit.palette[debugEditLight?1:0].has_value());
+        if(const auto swatch=GetDlgItem(debugUi.appearance,swatchBase+i))InvalidateRect(swatch,nullptr,FALSE);
+        if(const auto reset=GetDlgItem(debugUi.appearance,colorResetBase+i))
+            EnableWindow(reset,appearanceEdit.palette[debugUi.editLight?1:0].has_value());
     }
-    if(const auto face=GetDlgItem(debugAppearance,faceId)){
+    if(const auto face=GetDlgItem(debugUi.appearance,faceId)){
         const auto chosen=appearanceFace();
         const auto shown=ui::installedPair(chosen)?chosen:ui::installedFace(chosen);
         const auto at=SendMessageW(face,CB_FINDSTRINGEXACT,static_cast<WPARAM>(-1),reinterpret_cast<LPARAM>(shown.c_str()));
@@ -145,14 +145,14 @@ void App::syncDebugAppearance() {
     }
     for(int i=0;i<static_cast<int>(typeNames.size());++i){
         const auto style=typeStyle(static_cast<size_t>(i));
-        if(const auto size=GetDlgItem(debugAppearance,sizeBase+i))SendMessageW(size,TBM_SETPOS,TRUE,style.size);
-        if(const auto weight=GetDlgItem(debugAppearance,weightBase+i))SendMessageW(weight,TBM_SETPOS,TRUE,style.weight);
+        if(const auto size=GetDlgItem(debugUi.appearance,sizeBase+i))SendMessageW(size,TBM_SETPOS,TRUE,style.size);
+        if(const auto weight=GetDlgItem(debugUi.appearance,weightBase+i))SendMessageW(weight,TBM_SETPOS,TRUE,style.weight);
     }
     for(int i=0;i<static_cast<int>(shapes.size());++i)
-        if(const auto shape=GetDlgItem(debugAppearance,shapeBase+i))
+        if(const auto shape=GetDlgItem(debugUi.appearance,shapeBase+i))
             SendMessageW(shape,TBM_SETPOS,TRUE,shapeValue(i,panelCorner(),cardCorner(),barSpacing(),surfaceOpacity()));
-    for(const int id:{lightId,darkId})if(const auto control=GetDlgItem(debugAppearance,id))InvalidateRect(control,nullptr,FALSE);
-    InvalidateRect(debugAppearance,nullptr,FALSE);
+    for(const int id:{lightId,darkId})if(const auto control=GetDlgItem(debugUi.appearance,id))InvalidateRect(control,nullptr,FALSE);
+    InvalidateRect(debugUi.appearance,nullptr,FALSE);
 }
 
 void App::applyAppearanceEdit(bool fonts) {
@@ -162,22 +162,22 @@ void App::applyAppearanceEdit(bool fonts) {
     material();
     measureBar();
     layoutDropdown();
-    for(const auto window:{bar,dropdown,dock,tool,debugAnimation,debugComponents,debugAppearance})
+    for(const auto window:{bar,dropdown,dock,tool,storeWindow,debugUi.animation,debugUi.components,debugUi.appearance})
         if(window)RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_FRAME);
-    if(debugComponents)layoutDebugComponents(); // The type ramp changes the height of its sections.
+    if(debugUi.components)layoutDebugComponents(); // The type ramp changes the height of its sections.
     syncDebugAppearance();
 }
 
 void App::refreshDebugFonts() {
-    for(const auto window:{debugAnimation,debugComponents,debugAppearance}){
+    for(const auto window:{debugUi.animation,debugUi.components,debugUi.appearance}){
         if(!window)continue;
         EnumChildWindows(window,[](HWND control,LPARAM value){
             SendMessageW(control,WM_SETFONT,static_cast<WPARAM>(value),FALSE);
             return TRUE;
         },reinterpret_cast<LPARAM>(font));
     }
-    if(debugAppearance)for(int i=0;i<static_cast<int>(colorNames.size());++i)
-        SendDlgItemMessageW(debugAppearance,hexBase+i,WM_SETFONT,reinterpret_cast<WPARAM>(editFont),FALSE);
+    if(debugUi.appearance)for(int i=0;i<static_cast<int>(colorNames.size());++i)
+        SendDlgItemMessageW(debugUi.appearance,hexBase+i,WM_SETFONT,reinterpret_cast<WPARAM>(editFont),FALSE);
 }
 
 // The values in the form they are written in design.h and the settings, ready to be pasted.
@@ -201,7 +201,7 @@ void App::copyAppearanceEdit() {
     }
     text+=L"corner: "+std::to_wstring(panelCorner())+L", cardRadius: "+std::to_wstring(cardCorner())+
         L", spacing: "+std::to_wstring(barSpacing())+L", surfaceOpacity: "+std::to_wstring(surfaceOpacity())+L"\r\n";
-    if(!OpenClipboard(debugAppearance)){log(L"Debug appearance: clipboard unavailable");return;}
+    if(!OpenClipboard(debugUi.appearance)){log(L"Debug appearance: clipboard unavailable");return;}
     EmptyClipboard();
     const size_t bytes=(text.size()+1)*sizeof(wchar_t);
     if(const auto memory=GlobalAlloc(GMEM_MOVEABLE,bytes)){
@@ -223,8 +223,8 @@ LRESULT CALLBACK App::debugAppearanceProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) 
 
 LRESULT App::debugAppearanceMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     const auto edited=[&]()->Palette&{
-        auto& slot=appearanceEdit.palette[debugEditLight?1:0];
-        if(!slot)slot=paletteBase(debugEditLight,false);
+        auto& slot=appearanceEdit.palette[debugUi.editLight?1:0];
+        if(!slot)slot=paletteBase(debugUi.editLight,false);
         return *slot;
     };
     switch(msg){
@@ -247,10 +247,10 @@ LRESULT App::debugAppearanceMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         const int value=static_cast<int>(SendMessageW(control,TBM_GETPOS,0,0));
         if(id>=sizeBase&&id<sizeBase+static_cast<int>(typeNames.size())){
             auto style=typeStyle(static_cast<size_t>(id-sizeBase));style.size=value;
-            appearanceEdit.type[static_cast<size_t>(id-sizeBase)]=style;debugFontsPending=true;
+            appearanceEdit.type[static_cast<size_t>(id-sizeBase)]=style;debugUi.fontsPending=true;
         }else if(id>=weightBase&&id<weightBase+static_cast<int>(typeNames.size())){
             auto style=typeStyle(static_cast<size_t>(id-weightBase));style.weight=debug::snapWeight(value);
-            appearanceEdit.type[static_cast<size_t>(id-weightBase)]=style;debugFontsPending=true;
+            appearanceEdit.type[static_cast<size_t>(id-weightBase)]=style;debugUi.fontsPending=true;
         }else if(id>=shapeBase&&id<shapeBase+static_cast<int>(shapes.size())){
             switch(id-shapeBase){
             case 0:appearanceEdit.corner=value;break;
@@ -266,7 +266,7 @@ LRESULT App::debugAppearanceMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_TIMER:
         if(w==applyTimer){
             KillTimer(hwnd,applyTimer);
-            applyAppearanceEdit(std::exchange(debugFontsPending,false));
+            applyAppearanceEdit(std::exchange(debugUi.fontsPending,false));
             return 0;
         }
         break;
@@ -289,23 +289,23 @@ LRESULT App::debugAppearanceMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             // and goes back to the colour in use when the box is left.
             const auto parsed=debug::parseColor(windowText(reinterpret_cast<HWND>(l)));
             const auto which=static_cast<size_t>(id-hexBase);
-            if(parsed&&*parsed!=colorOf(paletteFor(debugEditLight,false),which)){
+            if(parsed&&*parsed!=colorOf(paletteFor(debugUi.editLight,false),which)){
                 colorAt(edited(),which)=static_cast<COLORREF>(*parsed);
                 applyAppearanceEdit(false);
             }else if(code==EN_KILLFOCUS)syncDebugAppearance();
             return 0;
         }
         if(code!=BN_CLICKED)break;
-        if(id==lightId||id==darkId){debugEditLight=id==lightId;syncDebugAppearance();return 0;}
+        if(id==lightId||id==darkId){debugUi.editLight=id==lightId;syncDebugAppearance();return 0;}
         if(id==resetId){appearanceEdit={};applyAppearanceEdit(true);return 0;}
         if(id==copyId){copyAppearanceEdit();return 0;}
         if(id>=colorResetBase&&id<colorResetBase+static_cast<int>(colorNames.size())){
             // The colour goes back to the settings' one; the theme's other edits stay.
-            auto& slot=appearanceEdit.palette[debugEditLight?1:0];
+            auto& slot=appearanceEdit.palette[debugUi.editLight?1:0];
             if(slot){
                 const auto which=static_cast<size_t>(id-colorResetBase);
-                colorAt(*slot,which)=colorOf(paletteBase(debugEditLight,false),which);
-                if(samePalette(*slot,paletteBase(debugEditLight,false)))slot.reset();
+                colorAt(*slot,which)=colorOf(paletteBase(debugUi.editLight,false),which);
+                if(samePalette(*slot,paletteBase(debugUi.editLight,false)))slot.reset();
                 applyAppearanceEdit(false);
             }
             return 0;
@@ -314,7 +314,7 @@ LRESULT App::debugAppearanceMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             const auto which=static_cast<size_t>(id-swatchBase);
             static std::array<COLORREF,16> custom{};
             CHOOSECOLORW choice{sizeof(choice)};
-            choice.hwndOwner=hwnd;choice.rgbResult=colorOf(paletteFor(debugEditLight,false),which);
+            choice.hwndOwner=hwnd;choice.rgbResult=colorOf(paletteFor(debugUi.editLight,false),which);
             choice.lpCustColors=custom.data();choice.Flags=CC_FULLOPEN|CC_RGBINIT;
             if(ChooseColorW(&choice)){
                 colorAt(edited(),which)=choice.rgbResult;
@@ -332,8 +332,8 @@ LRESULT App::debugAppearanceMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_CLOSE:DestroyWindow(hwnd);return 0;
     case WM_DESTROY:{
         KillTimer(hwnd,applyTimer);
-        debugAppearance=nullptr;
-        debugFontsPending=false;
+        debugUi.appearance=nullptr;
+        debugUi.fontsPending=false;
         // The edits last only while the editor is open.
         if(!appearanceEdit.empty()){appearanceEdit={};applyAppearanceEdit(true);}
         log(L"Debug appearance window closed");
@@ -355,7 +355,7 @@ void App::paintDebugAppearance(HWND hwnd) {
         const std::wstring state=appearanceEdit.empty()?L"変更はありません。":L"変更を表示中です。";
         ui::label(out,state+L"変更は保存されず、「すべて元に戻す」かこのウィンドウを閉じると設定の値に戻ります。",
             {p(24),p(52),right,p(72)},smallFont,appearanceEdit.empty()?c.quiet:c.accent,DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
-        const bool shown=debugEditLight==lightTheme();
+        const bool shown=debugUi.editLight==lightTheme();
         ui::label(out,shown?L"編集中のテーマを表示しています。":
             L"編集中のテーマは今は表示されていません。UI コンポーネントでは両方を確認できます。",
             {p(220),p(100),p(rightColumn-12),p(126)},smallFont,shown?c.quiet:c.accent,DT_WORDBREAK|DT_NOPREFIX);
@@ -401,11 +401,11 @@ void App::drawDebugAppearanceButton(const DRAWITEMSTRUCT& item) {
     RECT box=item.rcItem;
     InflateRect(&box,-p(1),-p(1));
     if(id>=swatchBase&&id<swatchBase+static_cast<int>(colorNames.size())){
-        const auto color=colorOf(paletteFor(debugEditLight,false),static_cast<size_t>(id-swatchBase));
+        const auto color=colorOf(paletteFor(debugUi.editLight,false),static_cast<size_t>(id-swatchBase));
         ui::card(item.hDC,box,p(8),color,focused||hover?c.focus:c.line);
         return;
     }
-    const bool selected=(id==lightId&&debugEditLight)||(id==darkId&&!debugEditLight);
+    const bool selected=(id==lightId&&debugUi.editLight)||(id==darkId&&!debugUi.editLight);
     ui::card(item.hDC,box,p(9),pressed||hover?c.hover:selected?ui::mix(c.raised,c.accent,.16):c.raised,
         focused?c.focus:selected?c.accent:c.line);
     ui::label(item.hDC,windowText(item.hwndItem),box,font,disabled?c.quiet:selected?c.accent:c.text,

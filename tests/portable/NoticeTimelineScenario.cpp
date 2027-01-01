@@ -257,6 +257,10 @@ int main() {
     check(dx::failedReadStatus(std::nullopt) == -2, "no answer is a failed read");
     check(dx::failedReadStatus(1) == -2, "an allowed read that failed is a failed read");
     check(dx::failedReadStatus(0) == 0 && dx::failedReadStatus(2) == 2, "an answer that is not allowed is kept");
+    check(dx::subscribeAfterRead(false, true, false), "the first list after a failed start subscribes to the event");
+    check(!dx::subscribeAfterRead(true, true, false), "a refused subscription is not asked for with every poll");
+    check(!dx::subscribeAfterRead(false, true, true), "an event that is there is kept");
+    check(!dx::subscribeAfterRead(false, false, false), "the portable build has no event");
     timeline();
     return failures ? 1 : 0;
 }

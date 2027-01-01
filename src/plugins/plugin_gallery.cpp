@@ -31,12 +31,12 @@ std::wstring advice(RegistryFailure failure) {
 
 PluginGalleryNotice pluginGalleryNotice(const std::optional<RegistryLoad>& load,bool loading) {
     const bool listed=load&&load->index;
-    if(loading)return {listed?L"一覧を確認しています…":L"一覧を読み込んでいます…",L"設定を閉じると中止します。"};
+    if(loading)return {listed?L"一覧を確認しています…":L"一覧を読み込んでいます…",L"ストアを閉じると中止します。"};
     if(!load)return {L"一覧を取得していません",L"「再読み込み」で取得します。",true};
     // Without a key this build can never show one; with a key, one may be published later.
     if(load->unavailable||load->failure==RegistryFailure::notPrepared)
         return {L"一覧はまだ用意されていません",
-            L"パッケージ（.luardex-plugin）は「導入済み」の「追加」から追加できます。",!load->unavailable};
+            L"パッケージ（.luardex-plugin）は「プラグイン設定」の「追加」から追加できます。",!load->unavailable};
     if(load->failure==RegistryFailure::none){
         if(!listed)return {L"一覧を表示できません",advice(load->failure),true};
         if(load->index->plugins.empty())
@@ -80,7 +80,7 @@ std::wstring pluginGalleryFailure(RegistryFailure failure,std::wstring_view erro
     case RegistryFailure::notListed:next=L"「再読み込み」してから、もう一度選んでください。";break;
     case RegistryFailure::incompatible:next=L"「情報」の更新で、新しい版の Luardex があるか確認してください。";break;
     case RegistryFailure::unreadable:next=L"時間をおいて、もう一度実行してください。続く場合は作者に知らせてください。";break;
-    case RegistryFailure::notPrepared:next=L"パッケージ（.luardex-plugin）は「導入済み」の「追加」から追加できます。";break;
+    case RegistryFailure::notPrepared:next=L"パッケージ（.luardex-plugin）は「プラグイン設定」の「追加」から追加できます。";break;
     default:break;
     }
     return error.empty()?std::wstring(next):std::wstring(error)+L"\n\n"+next;
@@ -203,7 +203,7 @@ std::vector<std::pair<std::wstring,std::wstring>> pluginGalleryDetail(const Plug
         {L"受け取る情報",received.empty()?std::wstring(L"なし"):received}};
     if(!plugin.homepage.empty())lines.push_back({L"ホームページ",plugin.homepage});
     // The list carries no preview: it is part of the package.
-    lines.push_back({L"見本",L"一覧にはありません。見本を用意しているプラグインは、導入後に「導入済み」で見られます。"});
+    lines.push_back({L"見本",L"一覧にはありません。見本を用意しているプラグインは、導入後に「プラグイン設定」で見られます。"});
     return lines;
 }
 
@@ -371,6 +371,17 @@ PluginGalleryFetch::Stop PluginGalleryFetch::leave() {
     if(getting_)getDropped_=true;
     return stop;
 }
+bool PluginGalleryFetch::dropServer() {
+    if(wanted_==List::server)wanted_=List::none;
+    if(running_!=List::server||listDropped_)return false;
+    listDropped_=true;
+    return true;
+}
+bool PluginGalleryFetch::dropGet() {
+    if(!getting_||getDropped_)return false;
+    getDropped_=true;
+    return true;
+}
 bool PluginGalleryFetch::busy() const { return wanted_!=List::none||(running_!=List::none&&!listDropped_); }
 bool PluginGalleryFetch::loading() const {
     return wanted_==List::server||(running_==List::server&&!listDropped_);
@@ -382,10 +393,11 @@ std::wstring pluginBusyText(const PluginGalleryFetch& fetch) {
     return L"ほかのプラグインの追加か削除が終わってから、もう一度実行してください。";
 }
 
-std::pair<std::wstring,std::wstring> pluginGalleryProgress(const PluginGalleryFetch& fetch,std::wstring_view note) {
+std::pair<std::wstring,std::wstring> pluginGalleryProgress(const PluginGalleryFetch& fetch,std::wstring_view note,
+    bool store) {
     if(!fetch.getting())return {};
     return {std::wstring(note),fetch.cancelling()?L"終わるまで、ほかの追加と削除はできません。":
-        L"設定を閉じるか、別のページへ移ると中止します。"};
+        store?L"ストアを閉じると中止します。":L"設定を閉じるか、別のページへ移ると中止します。"};
 }
 
 PluginGalleryFetch::List PluginGalleryState::wanted() const {
@@ -403,6 +415,19 @@ PluginGalleryFetch::Stop PluginGalleryState::leave() {
     *this={};
     fetch=kept;
     fetching=std::move(which);
+    return stop;
+}
+
+PluginGalleryFetch::Stop PluginGalleryState::leaveStore(bool get) {
+    const PluginGalleryFetch::Stop stop{fetch.dropServer(),get&&fetch.dropGet()};
+    shown=direct=checkWaiting=false;
+    query.clear();
+    category.clear();
+    detail.clear();
+    page=0;
+    rows.clear();
+    repository.clear();
+    release.reset();
     return stop;
 }
 }

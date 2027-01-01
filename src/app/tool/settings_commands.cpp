@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/tool/settings_choices.h"
+#include "app/tool/settings_paint.h"
 #include "graphics/control_input.h"
 #include <fstream>
 
@@ -22,10 +23,9 @@ std::vector<std::wstring> recommendedFaces() {
 
 void App::settingsCommand(int id,int event) {
     // Windows has just drawn its own pale hint into a field that became empty; the one of the app goes over it.
-    if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField||id==galleryQueryField||id==githubField?pluginFilterEdit:nullptr;
+    if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField?pluginFilterEdit:nullptr;
         field&&!GetWindowTextLengthW(field))InvalidateRect(field,nullptr,FALSE);
-    if(id==pluginFilterField&&event==EN_CHANGE&&pluginFilterEdit)pluginFilterDraft=windowText(pluginFilterEdit);
-    if(id==githubField&&event==EN_CHANGE&&pluginFilterEdit)gallery.repository=windowText(pluginFilterEdit);
+    if(id==pluginFilterField&&event==EN_CHANGE&&pluginFilterEdit)pluginPage.filterDraft=windowText(pluginFilterEdit);
     if(id==90&&event==EN_CHANGE){
         if(toolType==Tool::settings)SetTimer(bar,searchTimer,125,nullptr);
         // At once, but only once for keys that arrive together. The end of a composition starts it as well.
@@ -74,8 +74,8 @@ void App::settingsCommand(int id,int event) {
         if(id==launcherFavoritesSetting){
             showTool(Tool::apps);
             if(tool&&toolType==Tool::apps){
-                gridFilter=launcher::Filter::favorites;
-                gridOrder=launcher::Order::favorites;
+                launcherUi.gridFilter=launcher::Filter::favorites;
+                launcherUi.gridOrder=launcher::Order::favorites;
                 filterGrid();
             }
             return;
@@ -120,6 +120,7 @@ void App::settingsCommand(int id,int event) {
     if(handled&&change.changed){
         // Confirmation, Explorer recovery and controls that change the theme have their own paths.
         const bool updated=id!=28&&id!=58&&page!=pluginsPage&&updateSettingToggle(id,wasToggle);
+        if(updated)change.rebuild=false; // No other toggle adds, removes or renames a row.
         finishSettingsChange(id,change);
         if(!updated)slideSettingToggle(id,wasToggle);
     }
@@ -143,8 +144,10 @@ bool App::updateSettingToggle(int id,int was) {
     if(label.ends_with(suffix)){
         label.resize(label.size()-suffix.size());
         label+=uiText(enabled?L" オン":L" オフ");
-        SetWindowTextW(control,label.c_str());
+        // SetWindowTextW would draw the knob where it is going to, before its slide starts.
+        storeControlText(control,label.c_str());
     }
+    NotifyWinEvent(EVENT_OBJECT_STATECHANGE,control,OBJID_CLIENT,CHILDID_SELF);
     slideSettingToggle(id,was,true);
     return true;
 }
@@ -451,10 +454,9 @@ void App::selectSettingChoice(int optionIndex) {
     const auto field=popup.anchor;
     closeSettingChoices(true);
     if(!changed)return;
-    if(id>=pluginValue&&pluginEditDefinition&&id-pluginValue<static_cast<int>(pluginEditDefinition->fields.size())){
+    if(id>=pluginValue&&pluginPage.editDefinition&&id-pluginValue<static_cast<int>(pluginPage.editDefinition->fields.size())){
         // One of a plugin's own settings. It is read from here and saved with the others of the plugin.
-        SetWindowTextW(field,value.label.c_str());
-        InvalidateRect(field,nullptr,FALSE);
+        storeControlText(field,value.label.c_str());
         return;
     }
     switch(id){
@@ -464,6 +466,7 @@ void App::selectSettingChoice(int optionIndex) {
         SetWindowTextW(tool,uiText(L"Luardex 設定").c_str());
         SetWindowTextW(bar,uiText(L"Luardex トップバー").c_str());
         SetWindowTextW(dropdown,uiText(L"Luardex 詳細").c_str());
+        remakeStore();
         break;
     case appearanceScaleChoice:cfg.uiScale=value.value;break;
     case shellDisplaySetting:cfg.shellDisplay=std::move(value.data);break;
@@ -706,7 +709,8 @@ bool App::updateSettingsSelection(std::initializer_list<std::pair<int,bool>> cho
 }
 
 void App::invalidateSegments(HWND row) {
-    for(auto child=GetWindow(settingsBody.window,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
+    // In the pane of the row: that of the settings or of the store.
+    for(auto child=GetWindow(GetParent(row),GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
         if(GetPropW(child,segmentRow)==row)InvalidateRect(child,nullptr,FALSE);
 }
 
@@ -730,7 +734,7 @@ void App::selectSegment(HWND control) {
 }
 
 void App::animateSegments() {
-    if(!segmentSlide.start||!IsWindow(segmentSlide.row)||!settingsBody.window){
+    if(!segmentSlide.start||!IsWindow(segmentSlide.row)){
         KillTimer(bar,segmentTimer);segmentSlide={};return;
     }
     const auto row=segmentSlide.row;
@@ -749,7 +753,8 @@ void App::finishSettingsChange(int id,const SettingsChange& change) {
     if(id==47||id==52||id==shellDisplaySetting||change.effects.display){display();layoutSettings();sendPluginDisplay();}
     else{
         if(change.effects.reserve)reserve();
-        if(change.rebuild)buildTool();
+        // The language and a file with settings also change the list of pages.
+        if(change.rebuild)buildTool(id==languageChoiceSetting||id==4||id==5);
     }
     // After display() as well: an import can change the scale and the Dock work area at once.
     if(change.effects.dockSpace)applyDockSpace();

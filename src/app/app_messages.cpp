@@ -50,7 +50,7 @@ LRESULT settingsResizeHit(HWND window,POINT point) {
 }
 void App::serviceChanged(WPARAM reason) {
     if(reason==4&&weather){
-        forecast=weather->values();measureBar();updateWidgets();InvalidateRect(bar,nullptr,FALSE);
+        weatherUi.forecast=weather->values();measureBar();updateWidgets();InvalidateRect(bar,nullptr,FALSE);
         sendPluginWeather();
         if(panel==Panel::weather)layoutDropdown();
         if(tool&&toolType==Tool::settings&&page==8&&!toolClosing)updateWeatherSettings();
@@ -84,10 +84,10 @@ void App::serviceChanged(WPARAM reason) {
     }
     if(cancelSeek)ReleaseCapture();
     if(artChanged){
-        const auto oldTint=albumTint;
+        const auto oldTint=mediaUi.albumTint;
         loadArtwork();
         viewArtworkChanged();
-        if(panel==Panel::media&&oldTint!=albumTint)syncSurface(dropdown);
+        if(panel==Panel::media&&oldTint!=mediaUi.albumTint)syncSurface(dropdown);
     }
     if(artChanged||playbackChanged)updateAmbientAccent();
     if(artChanged||playbackChanged||titleChanged)InvalidateRect(barItems[2].button,nullptr,FALSE);
@@ -145,6 +145,7 @@ void App::timer(UINT_PTR id) {
         }
         break;
     case toolTimer:animateTool();break;
+    case storeTimer:animateStore();break;
     case segmentTimer:animateSegments();break;
     case toggleTimer:animateToggle();break;
     case settingsSliderTimer:animateSettingsSlider();break;
@@ -198,9 +199,10 @@ void App::timer(UINT_PTR id) {
         if(packageWork.answered())PostMessageW(bar,pluginPackageReady,0,0);
         if(galleryWork.answered())PostMessageW(bar,pluginGalleryReady,0,0);
         refreshPluginPage();
+        refreshStoreWindow();
         if(desktopMoved)settleDesktop();
         // Not under a held button or a word still being composed: both would be cut off.
-        if(launcherMoved&&!GetCapture()&&!composingLauncherText(find)){launcherMoved=false;fitLauncher();}
+        if(launcherUi.moved&&!GetCapture()&&!composingLauncherText(find)){launcherUi.moved=false;fitLauncher();}
         if(std::any_of(cfg.widgets.begin(),cfg.widgets.end(),[](const auto& each){return each.shown;})&&widgets.needsTick())updateWidgets();
         auto currentClock=clockText();
         const auto secondaryVisible=cfg.showMetrics&&std::find(cfg.modules.begin(),cfg.modules.end(),4)!=cfg.modules.end();
@@ -221,10 +223,10 @@ void App::timer(UINT_PTR id) {
         if(++counter%5==0){
             reconnect();refreshWindows();checkDockIconFiles();sendPluginApps();
             // At rest only a change of the windows leads to a look. Not every program that records has one.
-            if(privacy.detected||noticePane.window||panel==Panel::fresh)updatePrivacyShield();
+            if(liveUi.privacy.detected||noticePane.window||panel==Panel::fresh)updatePrivacyShield();
             // A hide can fail while the guard is slow to start or a new taskbar is not visible yet. A shown
             // tray that was asked for, or a session end, is left alone.
-            if(cfg.hideTaskbar&&(!shellHidden||trayRestore.hideAfter)&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
+            if(cfg.hideTaskbar&&(!shellHidden||trayRestore.hideAfter)&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayUi.peek.active()&&
                 hideFailures>0&&hideFailures<4)taskbar(true);
             if(videoRetries>0&&wallpaper&&!video.empty()&&!wallpaper->active()){
                 --videoRetries;
@@ -304,8 +306,11 @@ void App::timer(UINT_PTR id) {
             if(matchesSearch(pages[i],query)||(cfg.englishInterface&&matchesSearch(uiText(pages[i]),query))){
             if(page!=static_cast<int>(i)){
                 page=static_cast<int>(i);buildTool();
-                // The box was rebuilt with the page; put the query back so that typing can go on.
-                if(find){SetWindowTextW(find,query.c_str());SendMessageW(find,EM_SETSEL,query.size(),query.size());}
+                // The box stays while pages change. Only one that was made again gets the query back.
+                if(find&&windowText(find)!=query){
+                    SetWindowTextW(find,query.c_str());
+                    SendMessageW(find,EM_SETSEL,query.size(),query.size());
+                }
             }
             break;
         }
@@ -353,16 +358,17 @@ LRESULT App::handlePaint(HWND hwnd) {
         ui::fill(dc,rect,contrast?GetSysColor(COLOR_WINDOWTEXT):ui::mix(colors.quiet,colors.accent,.20));
     }
     if(hwnd==tool)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){drawTool(output,rect);});
-    if(hwnd==gridViewport){
+    if(hwnd==storeWindow)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){drawStoreWindow(output,rect);});
+    if(hwnd==launcherUi.gridViewport){
         paintLauncherUnder(dc,hwnd,rect);
-        if(!gridSections.empty())drawGridLetters(dc,drawing.rcPaint);
-        else if(gridMatches.empty()){
+        if(!launcherUi.gridSections.empty())drawGridLetters(dc,drawing.rcPaint);
+        else if(launcherUi.gridMatches.empty()){
             const auto message=!indexReady?L"アプリを読み込んでいます…":
-                !gridFolders.empty()?L"このフォルダーにアプリはありません":
-                gridFilter==launcher::Filter::all&&gridOrder==launcher::Order::name&&
+                !launcherUi.gridFolders.empty()?L"このフォルダーにアプリはありません":
+                launcherUi.gridFilter==launcher::Filter::all&&launcherUi.gridOrder==launcher::Order::name&&
                 !(cfg.launcherPinned&&cfg.launcherFrequent&&cfg.launcherRecent&&cfg.launcherAll)?
-                L"設定の「ランチャー」で表示する区分を選べます":gridFilter==launcher::Filter::favorites?
-                L"アプリの右クリックからお気に入りに追加できます":gridFilter==launcher::Filter::recent?
+                L"設定の「ランチャー」で表示する区分を選べます":launcherUi.gridFilter==launcher::Filter::favorites?
+                L"アプリの右クリックからお気に入りに追加できます":launcherUi.gridFilter==launcher::Filter::recent?
                 L"最近使ったアプリはありません":L"表示する項目はありません";
             ui::label(dc,message,rect,launcherFont(font),launcherScreen()?palette().text:palette().quiet,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
@@ -462,8 +468,14 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
                     frame.hDC=output;
                     drawSearchRow(frame);
                 });
+            }else if(hwnd==tool){
+                bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
+                    auto row=item;
+                    row.hDC=output;
+                    drawList(row,hwnd);
+                });
             }else drawList(item,hwnd);
-        }else if(hwnd==gridViewport&&toolType==Tool::apps){
+        }else if(hwnd==launcherUi.gridViewport&&toolType==Tool::apps){
             if(item.CtlID<gridItemId)drawGridHeading(item);
             else paintGridTile(item);
         }else if(hwnd==tool&&launcherScreen()&&item.CtlID>=gridDotId&&item.CtlID<gridDotId+launcher::dotLimit){
@@ -515,12 +527,12 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         if(event==BN_CLICKED||(id==dockId&&buttonPressed(event)))selectDock(id-dockId);
         return 0;
     }
-    if(hwnd==gridViewport&&toolType==Tool::apps&&id>=gridSectionId&&id<gridSectionId+launcher::sectionKinds){
+    if(hwnd==launcherUi.gridViewport&&toolType==Tool::apps&&id>=gridSectionId&&id<gridSectionId+launcher::sectionKinds){
         if(event==BN_SETFOCUS)revealGridHeading(id-gridSectionId);
         else if(buttonPressed(event))toggleGridSection(id-gridSectionId);
         return 0;
     }
-    if(hwnd==gridViewport&&toolType==Tool::apps&&id>=gridItemId){
+    if(hwnd==launcherUi.gridViewport&&toolType==Tool::apps&&id>=gridItemId){
         if(event==BN_CLICKED)openGridItem(static_cast<size_t>(id-gridItemId));
         return 0;
     }
@@ -608,14 +620,14 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
 
 std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
     if(trayContextMenu(hwnd,reinterpret_cast<HWND>(w),l))return 0;
-    if((hwnd==gridViewport||hwnd==tool)&&toolType!=Tool::settings&&
+    if((hwnd==launcherUi.gridViewport||hwnd==tool)&&toolType!=Tool::settings&&
         contextLauncher(reinterpret_cast<HWND>(w),{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))return 0;
     if(hwnd==bar||hwnd==dropdown||hwnd==dock){
         if(hwnd!=dock){
             const auto menu=CreatePopupMenu();
             AppendMenuW(menu,MF_STRING,1,uiText(L"設定").c_str());
             // The pill is there only while there is something to hide or to undo.
-            if(!safe)AppendMenuW(menu,MF_STRING|(privacy.active()?MF_CHECKED:0u),4,uiText(L"プライバシーシールド").c_str());
+            if(!safe)AppendMenuW(menu,MF_STRING|(liveUi.privacy.active()?MF_CHECKED:0u),4,uiText(L"プライバシーシールド").c_str());
             AppendMenuW(menu,MF_STRING,2,uiText(L"標準タスクバーを一時表示").c_str());
             AppendMenuW(menu,MF_STRING,3,uiText(L"終了").c_str());
             // An open panel owns its menu and so keeps keyboard focus. The notification popup takes no focus
@@ -638,6 +650,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     if(msg==WM_GETOBJECT)return answerAutomation(hwnd,w,l).value_or(0);
     if(hwnd==settingsBody.window)return settingsPaneMessage(settingsBody,msg,w,l);
     if(hwnd==settingsNav.window)return settingsPaneMessage(settingsNav,msg,w,l);
+    if(hwnd==storeBody.window)return settingsPaneMessage(storeBody,msg,w,l);
+    if(hwnd==storeWindow)if(const auto result=storeMessage(msg,w,l))return *result;
     if(taskbarCreated&&msg==taskbarCreated){if(hwnd==bar)reconnect();return 0;}
     switch(msg){
     case WM_NCCREATE:{
@@ -668,8 +682,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_SIZE:
         if(hwnd==tool&&toolType==Tool::settings&&w!=SIZE_MINIMIZED){
             endToolFade(); // The image no longer matches the window's size.
-            crop(tool,LOWORD(l),HIWORD(l),p(ui::panelRadius));
-            layoutSettings();
+            // Nothing is drawn before everything has its place.
+            ui::clipSurface(tool,LOWORD(l),HIWORD(l),p(ui::panelRadius),false);
+            layoutSettings(true);
             return 0;
         }
         break;
@@ -684,17 +699,17 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         break;
     case WM_VSCROLL:
-        if(hwnd==tool&&gridScroll&&reinterpret_cast<HWND>(l)==gridScroll){
+        if(hwnd==tool&&launcherUi.gridScroll&&reinterpret_cast<HWND>(l)==launcherUi.gridScroll){
             SCROLLINFO info{sizeof(info),SIF_TRACKPOS};
-            GetScrollInfo(gridScroll,SB_CTL,&info);
-            int next=gridOffset;
+            GetScrollInfo(launcherUi.gridScroll,SB_CTL,&info);
+            int next=launcherUi.gridOffset;
             switch(LOWORD(w)){
             case SB_TOP:next=0;break;
-            case SB_BOTTOM:next=gridLayout.maximum();break;
-            case SB_LINEUP:next=gridLayout.rowStop(gridOffset,-1);break;
-            case SB_LINEDOWN:next=gridLayout.rowStop(gridOffset,1);break;
-            case SB_PAGEUP:next-=gridLayout.height;break;
-            case SB_PAGEDOWN:next+=gridLayout.height;break;
+            case SB_BOTTOM:next=launcherUi.gridLayout.maximum();break;
+            case SB_LINEUP:next=launcherUi.gridLayout.rowStop(launcherUi.gridOffset,-1);break;
+            case SB_LINEDOWN:next=launcherUi.gridLayout.rowStop(launcherUi.gridOffset,1);break;
+            case SB_PAGEUP:next-=launcherUi.gridLayout.height;break;
+            case SB_PAGEDOWN:next+=launcherUi.gridLayout.height;break;
             case SB_THUMBTRACK:case SB_THUMBPOSITION:next=info.nTrackPos;break;
             default:return 0;
             }
@@ -746,7 +761,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==bar){showSharpIcons();return 0;}
         break;
     case dismissApps:
-        if(hwnd==tool&&toolType!=Tool::settings&&!gridMenuOpen&&GetForegroundWindow()!=tool)closeTool();
+        if(hwnd==tool&&toolType!=Tool::settings&&!launcherUi.gridMenuOpen&&GetForegroundWindow()!=tool)closeTool();
         return 0;
     case WM_LBUTTONDOWN:
         if(hwnd==tool&&toolType==Tool::settings&&focusSettingsEditAt(hwnd,{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))
@@ -778,6 +793,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_NCHITTEST:
         // Clicks on a capture reach the button below it.
         if(hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
+        if(hwnd==storeWindow){ // As the settings: its header moves it.
+            POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
+            if(const auto edge=settingsResizeHit(hwnd,position);edge!=HTCLIENT)return edge;
+            if(position.y>=0&&position.y<p(ui::settingsFrame::header)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)
+                return HTCAPTION;
+        }
         if(hwnd==tool){
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
             // Neither window has a title bar: the strip over the launcher's search field and the header of
@@ -809,11 +830,11 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(const auto result=handleCommand(hwnd,w,l))return *result;
         break;
     case WM_NOTIFY:
-        if(const auto notice=reinterpret_cast<NMHDR*>(l);notice&&gridTooltip&&notice->hwndFrom==gridTooltip&&notice->code==TTN_GETDISPINFOW){
+        if(const auto notice=reinterpret_cast<NMHDR*>(l);notice&&launcherUi.gridTooltip&&notice->hwndFrom==launcherUi.gridTooltip&&notice->code==TTN_GETDISPINFOW){
             const auto slot=GetDlgCtrlID(reinterpret_cast<HWND>(notice->idFrom))-gridItemId;
             auto* data=reinterpret_cast<NMTTDISPINFOW*>(l);
-            gridTooltipText=slot>=0&&static_cast<size_t>(slot)<visibleGrid.size()?visibleGrid[slot].name:std::wstring{};
-            data->lpszText=gridTooltipText.data();
+            launcherUi.gridTooltipText=slot>=0&&static_cast<size_t>(slot)<launcherUi.visibleGrid.size()?launcherUi.visibleGrid[slot].name:std::wstring{};
+            data->lpszText=launcherUi.gridTooltipText.data();
             return 0;
         }
         if(hwnd==tool&&toolType==Tool::settings&&page==4&&l&&reinterpret_cast<NMHDR*>(l)->hwndFrom==toolList&&
@@ -855,7 +876,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(tool&&toolType==Tool::settings&&page==4)refreshGalleryIcons();
         return 0;
     case trayAppsReady:
-        if(hwnd==bar&&trayStarted){
+        if(hwnd==bar&&trayUi.started){
             if(w==1)showSystemTray();
             else updateTrayApps();
         }
@@ -915,10 +936,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 const int unit=std::max(1,p(96));
                 settingsSize={MulDiv(width(client),96,unit),MulDiv(height(client),96,unit)};
             }
-        }else if(hwnd==tool&&!launcherStarted){
+        }else if(hwnd==tool&&!launcherUi.started){
             RECT moved{};
             if(GetWindowRect(hwnd,&moved)){
-                if(appSearch)OffsetRect(&browserBounds,moved.left-toolFinal.left,moved.top-toolFinal.top);
+                if(appSearch)OffsetRect(&launcherUi.browserBounds,moved.left-toolFinal.left,moved.top-toolFinal.top);
                 toolFinal=moved;
             }
         }
@@ -981,7 +1002,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             const bool restored=followTopology();
             display();
             if(restored&&initialized)settleTopology();
-            sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();
+            sendPluginDisplay();refreshWindows();if(trayUi.started)trayUi.apps.refresh();
         }else if(hwnd==tool&&toolType!=Tool::settings&&msg==WM_DPICHANGED&&l)
             launcherDpiChanged(HIWORD(w),*reinterpret_cast<const RECT*>(l));
         return 0;
@@ -1005,7 +1026,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             locked=true;
             if(pluginPanel.open)setPanel(Panel::closed); // Its plugin would go on drawing unseen.
         }
-        if(w==WTS_SESSION_UNLOCK){locked=false;if(trayStarted)trayApps.refresh();}
+        if(w==WTS_SESSION_UNLOCK){locked=false;if(trayUi.started)trayUi.apps.refresh();}
         policy();return 0;
     case WM_POWERBROADCAST:
         if(w==PBT_APMSUSPEND){
@@ -1061,7 +1082,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==bar){
             const bool wasHidden=shellHidden;
             peekAfterRestore=false;
-            trayPeek.cancel(); // Nothing is hidden again while a session end is pending.
+            trayUi.peek.cancel(); // Nothing is hidden again while a session end is pending.
             sessionEnding=true;
             if(trayRestore.takeHide())sessionRehide=true;
             querySessionEnd(shellHidden,sessionRehide,[this]{return restoreTaskbarNow();});
@@ -1096,16 +1117,16 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
             releaseLauncherFonts();launcherDpi=0;
             settingsResizing=false;
-            settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
-            leaveGallery(); // Nothing is fetched for a page that is gone.
-            pluginFilterDraft.reset(); // Opened again, the box shows what is applied.
+            settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginPage.editId.clear();
+            leavePluginSettings(); // Nothing is fetched for a page that is gone.
+            pluginPage.filterDraft.reset(); // Opened again, the box shows what is applied.
             KillTimer(bar,settingsPlateTimer);settingsPlate={};settingsHeaderRule=false;
-            gridButtons.clear();visibleGrid.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
-            gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();
-            stopGridScroll();stopLauncherFades();gridMenuOpen=false;appSearch=false;results.clear();searchRows.clear();
+            launcherUi.gridButtons.clear();launcherUi.visibleGrid.clear();launcherUi.gridMatches.clear();launcherUi.gridSections.clear();launcherUi.gridFolders.clear();launcherUi.gridFolderIcons.clear();
+            launcherUi.gridViewport=launcherUi.gridScroll=launcherUi.gridTooltip=nullptr;launcherUi.gridHeadings.fill(nullptr);launcherUi.gridTooltipText.clear();
+            stopGridScroll();stopLauncherFades();launcherUi.gridMenuOpen=false;appSearch=false;results.clear();searchRows.clear();
             KillTimer(bar,searchAskTimer);searchAsked.clear();endPluginSearch();
             galleryButtons.clear();
-            KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherStarted.reset();toolClosing=false;
+            KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherUi.started.reset();toolClosing=false;
             if(wasLauncher&&!exiting)refreshDockVisibility();
             if(async){
                 std::lock_guard lock(async->mutex);
@@ -1113,9 +1134,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 async->exactFiles.pendingQuery.clear();
                 async->substringFiles.pendingQuery.clear();
             }
-            if(toolType==Tool::settings)launcherAhead.again(); // Ends at once where nothing else is shown first now.
+            if(toolType==Tool::settings)launcherUi.ahead.again(); // Ends at once where nothing else is shown first now.
             // Not before the icons have been packed: opened again soon, the launcher finds everything as it was.
-            if(!launcherAhead.over()&&!exiting)SetTimer(bar,launcherAheadTimer,launcherAheadPause,nullptr);
+            if(!launcherUi.ahead.over()&&!exiting)SetTimer(bar,launcherAheadTimer,launcherAheadPause,nullptr);
         }
         return 0;
     }
@@ -1136,6 +1157,7 @@ void App::openRoute(unsigned route) {
     if(route==2){showTool(Tool::search);return;}
     if(route==3){showTool(Tool::apps);return;}
     if(route==11){page=4;showTool(Tool::settings);return;}
+    if(route==routeNumber(L"plugin-store")){showPluginStore();return;}
     if(route==12){
         dockUi.forced=true;dockUi.insideAt=ticks();dockUi.visibleUntil=dockUi.insideAt+4200;refreshDockVisibility();
         return;
