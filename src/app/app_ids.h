@@ -11,16 +11,18 @@ inline constexpr wchar_t launcherImeActive[]=L"DesktopExtension.LauncherImeActiv
 inline constexpr wchar_t launcherViewportClass[]=L"DesktopExtension.LauncherViewport";
 inline constexpr wchar_t previewClass[] = L"DesktopExtension.Preview";
 inline constexpr int previewCloseId = 1, previewOpenId = 2;
+// The window of the plugin store (app/tool/store_window.cpp).
+inline constexpr wchar_t storeClass[] = L"DesktopExtension.PluginStore";
 inline constexpr wchar_t settingsPaneClass[] = L"DesktopExtension.SettingsViewport";
 inline constexpr wchar_t developmentBarProperty[] = L"DesktopExtension.DevelopmentProfile";
 inline constexpr wchar_t instanceMutex[] = L"Local\\DesktopExtension.ShellHost";
 // A running instance receives routes by number, so new names go at the end.
-inline constexpr std::array<std::wstring_view,29> routes{L"settings",L"search",L"apps",L"control",L"media",
+inline constexpr std::array<std::wstring_view,30> routes{L"settings",L"search",L"apps",L"control",L"media",
     L"notifications",L"wallpaper",L"weather",L"monitor",L"mixer",L"gallery",L"dock",
     L"settings-general",L"settings-appearance",L"settings-bar",L"settings-dock",L"settings-wallpaper",
     L"settings-widgets",L"settings-media",L"settings-notifications",L"settings-weather",L"settings-monitor",
     L"settings-shortcuts",L"settings-performance",L"settings-recovery",L"settings-about",L"calendar",
-    L"settings-plugins",L"settings-launcher"};
+    L"settings-plugins",L"settings-launcher",L"plugin-store"};
 inline unsigned routeNumber(const std::wstring& name) {
     auto found=std::find(routes.begin(),routes.end(),name);
     return found==routes.end()?0u:static_cast<unsigned>(found-routes.begin())+1;
@@ -70,6 +72,7 @@ inline constexpr UINT launcherAheadPause=7000; // Milliseconds after a window ha
 inline constexpr UINT_PTR searchAskTimer=44; // Files and plugins are asked for the typed text once typing rests.
 inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.
 inline constexpr UINT_PTR captureTimer=45; // Once, for a change of the windows soon after the last look for recordings.
+inline constexpr UINT_PTR storeTimer=46; // While the window of the plugin store arrives or leaves.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
 inline constexpr UINT openWidgetFieldLater=WM_APP+55; // To a widget: the field that was pressed is to be typed in.
 inline constexpr UINT stackStepLater=WM_APP+60; // To a widget in a stack: the one lParam places further on comes to the front.
@@ -101,26 +104,29 @@ inline constexpr int pluginStop=960, pluginUsageText=992;
 // What a listed plugin is given: opening that (pluginListLimit rows), one toggle for each permission of the open one,
 // and the picture it brings of itself.
 inline constexpr int pluginDetailOpen=1180, pluginPermission=1220, pluginSampleView=1240;
-// The gallery of the plugin page: the two views, what searches and narrows its list, and its buttons; galleryOpen
+// The plugin store: the view of its list, what searches and narrows it, and its buttons; galleryOpen
 // and galleryGet take pluginGalleryPageSize rows each, pluginUpdate and pluginSizeText pluginListLimit rows.
-inline constexpr int pluginViewInstalled=1260, pluginViewGallery=1261, galleryReload=1262, galleryQueryField=1263,
+inline constexpr int pluginViewGallery=1261, galleryReload=1262, galleryQueryField=1263,
     galleryQueryApply=1264, galleryPrevious=1266, galleryNext=1267, galleryClear=1268,
     galleryUpdates=1269, galleryStatus=1270, galleryToInstalled=1271, galleryProgress=1272, galleryProgressHint=1273, galleryStatusHint=1274, pluginChangingNote=1275, galleryOpen=1280,
     galleryGet=1300,
     pluginUpdate=1320, pluginSizeText=1360;
-static_assert(pluginSampleView<pluginViewInstalled&&pluginChangingNote<galleryOpen&&galleryOpen+20<=galleryGet&&
+static_assert(pluginSampleView<pluginViewGallery&&pluginChangingNote<galleryOpen&&galleryOpen+20<=galleryGet&&
     galleryGet+20<=pluginUpdate&&pluginUpdate+pluginListLimit<=pluginSizeText);
 // How often each failed, under what it uses; pluginListLimit rows.
 inline constexpr int pluginFailureText=1140;
 // The line under each switch, which follows the plugin while the page waits to be made again; pluginListLimit rows.
 inline constexpr int pluginStateText=1400;
 static_assert(pluginSizeText+pluginListLimit<=pluginStateText);
-// The store on the plugin page: the third view, for a repository that the user names, its box and its button; what
+// The other view of the store, for a repository that the user names, its box and its button; what
 // is opened in the browser; the categories; and one button for each package of the release (storeAssetLimit).
 inline constexpr int pluginViewDirect=1440, githubField=1441, githubCheck=1442, galleryHomepage=1443, gallerySource=1444,
     githubReleasePage=1445, galleryPill=1450, githubGet=1460;
 static_assert(pluginStateText+pluginListLimit<=pluginViewDirect&&githubReleasePage<galleryPill&&galleryPill+9<=githubGet&&
-    githubGet+20<=1500);
+    githubGet+20<=1480);
+// On the plugin page: opens the store. In the header of its window: closing it, and the way back to the page.
+inline constexpr int openPluginStoreSetting=1480, storeCloseId=1481, storeManageId=1482;
+static_assert(storeManageId<1500);
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
 inline constexpr int firstRunKeepTaskbarSetting=277, firstRunHideTaskbarSetting=278;
@@ -163,6 +169,7 @@ inline constexpr UINT_PTR trayPeekTimer=18;
 inline constexpr UINT_PTR trayRestoreTimer=19; // Once, shortly after a taskbar show was requested.
 inline constexpr UINT_PTR trayHideCheckTimer=31; // Once, after Explorer has processed the initial hide.
 inline constexpr int calendarPrevious=34,calendarNext=35,calendarToday=36;
+inline constexpr int controlStore=12; // The plugin store button of the overview, left of the settings button.
 inline constexpr int controlWallpaper=23;
 inline constexpr int wallpaperTabFirst=47; // Three of them.
 inline constexpr int controlFocus=44,controlDisplay=45; // Quick actions that open a Windows settings page.

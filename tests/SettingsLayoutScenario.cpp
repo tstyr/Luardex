@@ -96,6 +96,12 @@ void window() {
     require(size.width == 1318 && size.height == 728, "a small screen gets all it has");
     size = settingsWindowSize({}, {500, 300}, one);
     require(size.width == 500 && size.height == 300, "never larger than the work area");
+    // The store has no sidebar, so it can be made smaller; the rest is the same.
+    const SettingsExtent store{storeFrame::minWidth, storeFrame::minHeight};
+    size = settingsWindowSize({}, {1920, 1040}, one, store);
+    require(size.width == 880 && size.height == 660, "the usual size of the store");
+    size = settingsWindowSize({300, 200}, {1920, 1040}, one, store);
+    require(size.width == 560 && size.height == 440, "not below the least size of the store");
 
     auto column = settingsColumn(220, 860, 24, 680);
     require(column.left == 244 && column.width == 592, "the page fills a narrow window between its margins");

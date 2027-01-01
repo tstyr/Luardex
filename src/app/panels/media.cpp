@@ -306,7 +306,7 @@ void App::ambientSettled() {
     launcherUi.gridPictures.clear();
     updateWidgets();
     for(const auto& widget:widgetUi.deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
-    for(const HWND surface:{bar,dropdown,dock,tool,preview})
+    for(const HWND surface:{bar,dropdown,dock,tool,storeWindow,preview})
         if(surface&&IsWindowVisible(surface))RedrawWindow(surface,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
     if(waveShown())dropdownSurface.refreshOverlay();
 }

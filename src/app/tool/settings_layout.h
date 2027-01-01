@@ -18,13 +18,18 @@ inline constexpr int sidebar = 224, header = 92, margin = 24, contentWidest = 68
 // start of the page, less half the margin.
 inline constexpr int panelInset = 8, panelWidth = 212;
 inline constexpr int searchTop = 18, searchHeight = 32, fieldHeight = 28;
-inline constexpr int navTop = 62, navRow = 34, navEdge = 16, navGroupGap = 10, navTile = 24, navGlyph = 15;
+inline constexpr int navTop = 62, navRow = 34, navEdge = 16, navGroupGap = 10, navTile = 24, navGlyph = 17;
 inline constexpr int close = 28;
 inline constexpr int cardRadius = 16;                   // Of a group of rows.
 // Of the preview a plugin brings. It is shown whole: the height only stops one made to be absurdly tall, which then
 // says so, and keeps the control within what a window can be at any scale.
 inline constexpr int sampleWidest = 360, sampleTallest = 4000;
 inline constexpr int titleTile = 44, titleGlyph = 26;   // The sign of the page beside its title.
+}
+
+// What the window of the plugin store does not share with it: it has no sidebar and can be smaller.
+namespace storeFrame {
+inline constexpr int minWidth = 560, minHeight = 440;
 }
 
 // The sidebar lists the pages by meaning, in groups. The numbers are the pages; they never change with the order.
@@ -149,8 +154,10 @@ struct SettingsColumn { int left, width; };
 SettingsColumn settingsColumn(int left, int right, int margin, int widest);
 
 struct SettingsExtent { int width, height; };
-// The window in pixels. saved is in DIPs and zero until the user has resized it; work is the free screen.
-SettingsExtent settingsWindowSize(SettingsExtent saved, SettingsExtent work, const std::function<int(int)>& scale);
+// The window in pixels. saved is in DIPs and zero until the user has resized it; work is the free screen. least: in
+// DIPs, unless the screen has less.
+SettingsExtent settingsWindowSize(SettingsExtent saved, SettingsExtent work, const std::function<int(int)>& scale,
+    SettingsExtent least = {settingsFrame::minWidth, settingsFrame::minHeight});
 
 struct SettingsChoicePlacement {
     SettingsCell offset{};

@@ -9,7 +9,7 @@ HWND App::child(HWND parent,const wchar_t* cls,const wchar_t* value,int id,int x
     if(!lstrcmpiW(cls,TRACKBAR_CLASSW))style=sliderStyle(style);
     auto control=CreateWindowExW(0,cls,value,WS_CHILD|(visible?WS_VISIBLE:0)|style,p(x),p(y),p(w),p(h),parent,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),instance(),nullptr);
-    if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(lstrcmpiW(cls,L"EDIT")?font:editFont),TRUE);
+    if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(lstrcmpiW(cls,L"EDIT")?font:editFont),FALSE);
     return control;
 }
 
@@ -33,6 +33,7 @@ bool App::tracksButtonHover(HWND target) const {
     if(parent==bar)return false;
     // The control centre overview and the media panel show hover as a plate (updateControlHover).
     if(parent==dropdown)return panel!=Panel::media&&(panel!=Panel::control||mixerPage()||listPage());
+    if(parent&&(parent==storeWindow||parent==storeBody.window))return false; // As the settings.
     return toolType!=Tool::settings||
         (parent!=tool&&parent!=settingsBody.window&&parent!=settingsNav.window);
 }
@@ -142,7 +143,9 @@ bool App::sliderDragInput(HWND control,UINT msg,LPARAM l) {
     const auto follow=[&]{
         const int next=sliderPositionAt(track.left,track.right,low,high,GET_X_LPARAM(l)-sliderDrag.offset);
         if(next==position)return;
-        SendMessageW(control,TBM_SETPOS,TRUE,next);
+        SendMessageW(control,TBM_SETPOS,FALSE,next); // TRUE would draw at once, outside WM_PAINT.
+        NotifyWinEvent(EVENT_OBJECT_VALUECHANGE,control,OBJID_CLIENT,CHILDID_SELF);
+        InvalidateRect(control,nullptr,FALSE);
         notify(TB_THUMBTRACK);
     };
     switch(msg){
@@ -350,6 +353,7 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     const auto ownParent=GetParent(item.hwndItem);
     const bool onBar=parent==bar,onDropdown=parent==dropdown,onDock=parent==dock,onTool=parent==tool;
     const bool onSettingsBody=onTool&&ownParent==settingsBody.window;
+    const bool onStore=parent==storeWindow,onStoreBody=onStore&&ownParent==storeBody.window;
     const bool isNav=onTool&&id>=nav&&id<nav+static_cast<int>(pages.size());
     const bool selected=isNav&&id==nav+page;
     const bool isHover=onDock?id-dockId==dockUi.hovered:
@@ -360,7 +364,7 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     const bool disabled=(item.itemState&ODS_DISABLED)!=0;
     const auto tint=disabled?c.quiet:c.text;
     const bool sample=onSettingsBody&&page==1&&(id==setting+6||id==setting+7);
-    const auto background=onSettingsBody&&!sample?c.card:
+    const auto background=(onSettingsBody&&!sample)||onStoreBody?c.card:onStore?settingsGround():
         (onBar&&barGlass)||(onDropdown&&dropdownGlass)||(onDock&&dockGlass)?paintKey:isNav?settingsPanel():
         onTool&&toolType==Tool::settings?settingsGround():c.base;
     const auto caption=windowText(item.hwndItem);
@@ -375,6 +379,8 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     const int edge=GetParent(item.hwndItem)==tool&&toolType!=Tool::settings?lp(2):p(2);
     InflateRect(&cardBox,-edge,-edge);
     const ButtonPaint paint{c,dc,item.hwndItem,r,cardBox,caption,id,tint,isHover,pressed,focused,disabled};
+    if(onStoreBody){drawSettingsBodyButton(paint);return;}
+    if(onStore){drawStoreChromeButton(paint);return;}
     if(onDropdown&&panel==Panel::weather){drawWeatherButton(paint);return;}
     if(onDock){drawDockButton(paint);return;}
     if(onBar&&id>=1&&id<=9){drawBarButton(paint);return;}

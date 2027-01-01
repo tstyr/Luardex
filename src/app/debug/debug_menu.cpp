@@ -29,7 +29,7 @@ void App::toggleDebugMenu() {
     else if(page==debugPage)page=0;
     if(!cfg.debugMenu)closeDebugWindows();
     measureBar();
-    if(tool&&toolType==Tool::settings)buildTool();
+    if(tool&&toolType==Tool::settings)buildTool(true); // The list of pages has one more or one less.
 }
 
 void App::openDebugPage() {

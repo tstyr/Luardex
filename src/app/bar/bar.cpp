@@ -280,13 +280,13 @@ void App::animate() {
         pane.motion={};
         scrollSettings(pane,target);
     };
-    for(auto* pane:{&settingsNav,&settingsBody}){
+    for(auto* pane:{&settingsNav,&settingsBody,&storeBody}){
         if(!pane->motion.active())continue;
         if(animationsEnabled())scrollSettings(*pane,pane->motion.advance(scrollTime));
         else settleScroll(*pane);
     }
     if(motion.active()||dropdownVisual.motion.started||mediaUi.waveMoving||launcherUi.started||searchReveal||dockUi.moveStarted||launcherUi.gridScrollMotion.active||weatherUi.hourSlide||launcherFading()||
-        settingsNav.motion.active()||settingsBody.motion.active()||noticePane.stackMotion.started||
+        settingsNav.motion.active()||settingsBody.motion.active()||storeBody.motion.active()||noticePane.stackMotion.started||
         mediaUi.ambient.active()||(wallpaper&&wallpaper->fading()))scheduleFrame();
     if(!frameArmed){
         if(mediaUi.ambient.active()){mediaUi.ambient.finish();showAmbientAccent();ambientSettled();}
@@ -303,6 +303,7 @@ void App::animate() {
         if(dockUi.moveStarted)finishDockMove();
         settleScroll(settingsNav);
         settleScroll(settingsBody);
+        settleScroll(storeBody);
     }
 }
 
