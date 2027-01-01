@@ -350,6 +350,9 @@ void App::SettingsPageBuilder::notifications() {
         command(quietName(app.cfg.quietNotices[i]).c_str(),L"表示に戻す",quietNoticeFirst+static_cast<int>(i));
     footnote(L"通知センターでカードを右クリックすると、そのアプリの新着を表示しないようにできます。一覧と未読の数には残ります。"
         L"この欄の設定は Luardex の新着表示だけに効き、Windows のバナーは変わりません。");
+    group(L"離席中のまとめ");
+    toggle(L"戻ったときに表示",welcomeSetting,app.cfg.welcomeBack);
+    footnote(L"1 分以上のロックを解除したときに、届いた通知の数と、終わった作業、返事を待つ作業を 1 枚で示します。通知の本文は出さず、内容は保存しません。");
     group(L"履歴");
     toggle(L"永続履歴を保存",46,app.cfg.persistNotices);
     footnote(L"保存した通知履歴は、この Windows ユーザーで復号できる形式で暗号化します。");

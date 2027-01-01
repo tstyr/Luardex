@@ -36,8 +36,8 @@ void App::toggleRaisedWidgets() {
     if(widgetUi.backdrop){lowerWidgets();return;}
     if(exiting||full||widgetUi.toolbar||arrangingOff())return;
     if(!anyWidgetPlaced()){openRoute(routeNumber(L"settings-widgets"));return;} // Where they are switched on.
-    static bool registered=false;
-    if(!registerOnce(backdropClass,widgetBackdropProc,registered)){log(L"Widgets not raised: no window class");return;}
+    static bool classReady=false;
+    if(!registerOnce(backdropClass,widgetBackdropProc,classReady)){log(L"Widgets not raised: no window class");return;}
     setPanel(Panel::closed);
     const auto before=GetForegroundWindow();
     const RECT all{GetSystemMetrics(SM_XVIRTUALSCREEN),GetSystemMetrics(SM_YVIRTUALSCREEN),

@@ -74,7 +74,7 @@ void App::serviceChanged(WPARAM reason) {
         // A banner owns a copy of its notice, independent of the service's list.
         banner={};
         bannerArrival={};
-        if(requestedPanel==Panel::fresh)setPanel(Panel::closed);
+        if(requestedPanel==Panel::fresh&&!(awayUi.card&&!awayUi.card->has(WelcomeLine::Kind::notices)))setPanel(Panel::closed);
         if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
     }
     if(playbackChanged||mediaDetailsChanged)sendPluginMedia();
@@ -96,7 +96,7 @@ void App::serviceChanged(WPARAM reason) {
     const auto idleOrFresh=[](Panel value){return value==Panel::closed||value==Panel::fresh;};
     // Those that come behind a panel or a game are counted by the bell and not shown afterwards.
     std::optional<NoticeBanner> arrival;
-    if(!arrived.empty()&&idleOrFresh(requestedPanel)&&idleOrFresh(panel)&&!full&&cfg.showNotifications&&!layoutProfile(activeLayout).quiet){
+    if(!arrived.empty()&&!welcomeTakes(arrived)&&idleOrFresh(requestedPanel)&&idleOrFresh(panel)&&!full&&cfg.showNotifications&&!layoutProfile(activeLayout).quiet){
         const bool shown=panel==Panel::fresh&&requestedPanel==Panel::fresh;
         arrival=nextBanner(shown?std::optional(banner):std::nullopt,snapshot.notices,arrived,cfg.quietNotices);
     }
@@ -107,7 +107,8 @@ void App::serviceChanged(WPARAM reason) {
         bannerArrival=snapshot.arrival;
         DWORD length=5;SystemParametersInfoW(SPI_GETMESSAGEDURATION,0,&length,0);
         noticeUntil=ticks()+static_cast<ULONGLONG>(std::max(5UL,length))*1000;
-        setPanel(Panel::fresh);
+        if(awayUi.card){awayUi.card.reset();showFreshPanel();}
+        else setPanel(Panel::fresh);
         if(panel==Panel::fresh){requestNoticeIcons({banner.notice});InvalidateRect(dropdown,nullptr,FALSE);}
     }
     if(panel==Panel::media){
@@ -172,6 +173,7 @@ void App::timer(UINT_PTR id) {
     case controlTipTimer:showControlTip();break;
     case captureTimer:updatePrivacyShield();break;
     case activityTimer:KillTimer(bar,activityTimer);activityChanged();break;
+    case welcomeTimer:KillTimer(bar,welcomeTimer);if(ticks()<awayUi.lateUntil)showWelcome();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
         settingsSave.tick(bar,cfg);
@@ -523,7 +525,7 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         if(event==BN_CLICKED)trayBarCommand(id-trayButtonBase);
         return 0;
     }
-    if(hwnd==dropdown&&id>=detail&&id<detail+80){
+    if(hwnd==dropdown&&id>=detail&&id<nav){
         if((id<detail+40&&buttonPressed(event))||id>=detail+40)panelCommand(id-detail,event);
         return 0;
     }
@@ -1038,9 +1040,14 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_WTSSESSION_CHANGE:
         if(w==WTS_SESSION_LOCK){
             locked=true;
+            if(hwnd==bar)wentAway();
             if(pluginPanel.open)setPanel(Panel::closed); // Its plugin would go on drawing unseen.
         }
-        if(w==WTS_SESSION_UNLOCK){locked=false;if(trayUi.started)trayUi.apps.refresh();}
+        if(w==WTS_SESSION_UNLOCK){
+            locked=false;
+            if(trayUi.started)trayUi.apps.refresh();
+            if(hwnd==bar)cameBack();
+        }
         policy();return 0;
     case WM_POWERBROADCAST:
         if(w==PBT_APMSUSPEND){
