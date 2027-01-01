@@ -64,6 +64,7 @@ struct Config {
     bool showAdditionalClocks{true}, showTrayApps{true};
     bool widgetSaver{true}; // Draw the widgets of plugins less often while Windows saves battery.
     bool widgetPause{true}; // Do not draw the widgets of plugins that a maximized or full-screen window hides.
+    bool welcomeBack{true}; // A card says what came while Windows was locked.
     bool widgetKey{true}; // Ctrl+Alt+W brings the widgets in front of the other windows.
     int layoutMode{};
     // The app in front, a presentation and the battery choose the layout, and layoutMode is what is left without

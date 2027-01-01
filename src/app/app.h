@@ -39,6 +39,7 @@
 #include "app/panels/list_pane.h"
 #include "app/panels/mixer_panel.h"
 #include "app/panels/notice_banner.h"
+#include "app/panels/welcome_back.h"
 #include "app/panels/notice_pane.h"
 #include "app/bar/live_state.h"
 #include "app/bar/tray_state.h"
@@ -703,6 +704,17 @@ private:
     void showActivities();
     void activityPressed(const ListRow& pressed);
     void clearEndedActivities();
+    // The card after an absence (app/panels/welcome_page.cpp).
+    void wentAway();
+    void cameBack();
+    bool welcomeTakes(const std::vector<NoticeKey>& arrived);
+    bool showWelcome();
+    void showFreshPanel();
+    void nameFreshPanel();
+    SIZE freshPanelSize() const;
+    void welcomeWidgets();
+    void drawWelcome(HDC dc);
+    void welcomePressed(int id);
     bool activityPage() const {return panel==Panel::control&&controlPage==ControlPage::activity;}
     void micChanged();
     void updatePrivacyShield();
@@ -846,6 +858,13 @@ private:
     std::unique_ptr<ui::CapsuleTrace> capsuleTrace,dropdownTrace;
     ULONGLONG motionTickStarted{};
     NoticeBanner banner;
+    struct {
+        Absence absence;       // The last one, or the one that goes on.
+        long long returned{};  // By the clock, as Absence::since.
+        ULONGLONG lateUntil{}; // Until then, notices that came before the return belong to the card.
+        bool gone{};
+        std::optional<WelcomeCard> card; // Shown in place of the banner.
+    } awayUi;
     std::wstring status,video,clock;
     std::wstring firstVideo; // Of the start, until its device is ready or another wallpaper is chosen.
     ShellSnapshot explorer;

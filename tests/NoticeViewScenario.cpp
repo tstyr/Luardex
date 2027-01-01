@@ -1,4 +1,5 @@
 #include "app/panels/notice_banner.h"
+#include "app/panels/welcome_back.h"
 #include "services/notice_session.h"
 
 #include <algorithm>
@@ -284,6 +285,40 @@ void checkDismissal() {
     require(kept.size() == 1 && kept[0] == dx::keyOf(b) && list.size() == 2 && !closed.hides(dx::keyOf(b)),
         "a notice that Windows kept must come back, told apart from an arrival");
 }
+
+void checkWelcome() {
+    using Kind=dx::WelcomeLine::Kind;
+    const auto notice=[](unsigned id,long long time,const wchar_t* app){
+        dx::Notice made;
+        made.id=id;made.time=time;made.app=app;made.source=std::wstring(L"id.")+app;made.title=L"secret";made.body=L"secret";
+        return made;
+    };
+    const dx::Absence absence{1000,500,72*60000ull};
+    const std::vector<dx::Notice> notices{notice(9,1900,L"Mail"),notice(8,1800,L"Chat"),notice(7,1700,L"Chat"),notice(6,1600,L"News"),
+        notice(5,1500,L"Shop"),notice(4,1400,L"Loud"),notice(3,999,L"Chat")};
+    const std::vector<std::wstring> quiet{dx::quietEntry(notices[5])};
+    std::vector<dx::ActivityItem> tasks;
+    const auto task=[&](const wchar_t* name,dx::ActivityState state,std::uint64_t changed){tasks.push_back({L"command",name,{},state,changed});};
+    task(L"old",dx::ActivityState::done,499);
+    task(L"build",dx::ActivityState::done,500);
+    task(L"runs",dx::ActivityState::running,900);
+    task(L"asks",dx::ActivityState::waiting,10);
+    const auto card=dx::welcomeCard(absence,notices,quiet,tasks);
+    require(card.lines.size()==3&&card.has(Kind::notices)&&card.has(Kind::waiting)&&card.has(Kind::done)&&card.tasks(),
+        "the card must tell of the notices, of what waits and of what is done");
+    const auto& came=card.lines[0];
+    require(came.count==5&&came.names==std::vector<std::wstring>{L"Chat 2",L"Mail",L"News"}&&came.others==1,
+        "the notices of the absence must be counted by app, without quiet apps and older ones");
+    require(card.lines[1].count==1&&card.lines[1].names[0]==L"asks","a task that waits counts since whenever it waits");
+    require(card.lines[2].count==1&&card.lines[2].names[0]==L"build","only a task that ended during the absence counts as done");
+    require(dx::welcomeTitle(came,false)==L"通知 5 件"&&dx::welcomeDetail(came,false)==L"Chat 2、Mail、News ほか 1","the Japanese text is wrong");
+    require(dx::welcomeTitle(card.lines[2],true)==L"1 task finished"&&dx::welcomeDetail(came,true)==L"Chat 2, Mail, News and 1 more","the English text is wrong");
+    for(const auto& line:card.lines)
+        require(dx::welcomeDetail(line,false).find(L"secret")==std::wstring::npos,"the text of a notification must never be on the card");
+    require(dx::welcomeCard({2000,2000,60000},notices,quiet,{}).lines.empty(),"nothing new must leave the card empty");
+    require(dx::welcomeAway(72*60000ull,false)==L"1 時間 12 分の離席"&&dx::welcomeAway(3600000,false)==L"1 時間の離席"&&
+        dx::welcomeAway(119999,false)==L"1 分の離席"&&dx::welcomeAway(90000000,true)==L"Away for over a day","how long it was is wrong");
+}
 }
 
 int main() {
@@ -294,6 +329,7 @@ int main() {
         checkScroll();
         checkTexts();
         checkBanner();
+        checkWelcome();
         checkDoublePress();
         checkRebuild();
         checkSession();

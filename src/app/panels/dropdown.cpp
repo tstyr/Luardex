@@ -71,7 +71,7 @@ void App::layoutDropdown() {
     }
     case Panel::wallpaper:size=wallpaperPanelSize();break;
     case Panel::weather:size={508,weatherUi.forecast.current.empty()?106:weatherPanelHeight};break;
-    case Panel::fresh:size={328,94};break;
+    case Panel::fresh:size=freshPanelSize();break;
     case Panel::plugin:size=pluginPanelSize();break;
     case Panel::tray:
         size={330,100+34*std::clamp(trayUi.snapshot?static_cast<int>(trayUi.snapshot->items.size()):0,1,trayRows)};
@@ -290,7 +290,7 @@ void App::changePanel(bool changingTab) {
     if(panel==Panel::calendar){refreshAdditionalClocks();changeCalendarMonth(0);}
     else SetWindowTextW(dropdown,panel==Panel::monitor?L"Luardex システム監視":panel==Panel::control?L"Luardex コントロールセンター":
         panel==Panel::media?L"Luardex メディア":panel==Panel::notice?L"Luardex 通知センター":
-        panel==Panel::fresh?L"Luardex 新しい通知":panel==Panel::wallpaper?L"Luardex 壁紙":L"Luardex 詳細");
+        panel==Panel::wallpaper?L"Luardex 壁紙":L"Luardex 詳細");
     if(panel==Panel::control){
         controlPage=requestedControlPage;
         requestRadios();
@@ -310,6 +310,8 @@ void App::changePanel(bool changingTab) {
     if(panel==Panel::media)SetTimer(bar,mediaTimer,230,nullptr);
     else KillTimer(bar,mediaTimer);
     if(panel!=Panel::monitor)telemetry.update(false);
+    if(panel==Panel::fresh)nameFreshPanel();
+    else awayUi.card.reset();
     panelWidgets();
     if(!noticePane.window&&panel!=Panel::fresh)releaseNoticeIcons();
     refreshDockVisibility();

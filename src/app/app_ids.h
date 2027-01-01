@@ -75,6 +75,7 @@ inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the po
 inline constexpr UINT_PTR captureTimer=45; // Once, for a change of the windows soon after the last look for recordings.
 inline constexpr UINT_PTR storeTimer=46; // While the window of the plugin store arrives or leaves.
 inline constexpr UINT_PTR activityTimer=47; // Once, when the pill of a task that is over goes or one is forgotten.
+inline constexpr UINT_PTR welcomeTimer=48; // Once, shortly after Windows was unlocked.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
 inline constexpr UINT openWidgetFieldLater=WM_APP+55; // To a widget: the field that was pressed is to be typed in.
 inline constexpr UINT stackStepLater=WM_APP+60; // To a widget in a stack: the one lParam places further on comes to the front.
@@ -156,7 +157,7 @@ inline constexpr int dockHeight=67, dockMargin=8, dockFringe=11;
 inline constexpr int debugHideSetting=250, debugAnimationSetting=251, debugComponentsSetting=252, debugAppearanceSetting=253;
 inline constexpr int debugViewsSetting=254;
 // Settings commands of the notifications page; quietNoticeFirst: one for each app of Config::quietNotices.
-inline constexpr int noticeTextSetting=272, quietNoticeFirst=1060;
+inline constexpr int noticeTextSetting=272, welcomeSetting=299, quietNoticeFirst=1060;
 // Settings commands of the updates part of the about page, updateFirstSetting..updateLastSetting.
 inline constexpr int updateCheckSetting=260, updateDownloadSetting=261, updateApplySetting=262,
     updateCancelSetting=263, updateRollbackSetting=264, updatePageSetting=265, updateChannelChoice=266,
@@ -186,6 +187,7 @@ inline constexpr int mixerLink=27; // Opens the volume mixer of Windows.
 inline constexpr int pluginTileFirst=50,pluginTilesAll=58;
 inline constexpr int sceneFirst=70; // The scene switcher of the overview, in the order of sceneOrder.
 inline constexpr int listRefresh=46; // Looks for the things of a list page again.
+inline constexpr int welcomeNotices=80,welcomeTasks=81; // On the card after an absence.
 inline constexpr int noticeNow=6,noticePast=7,noticeCloseAll=24; // The two lists of the notification panel, and closing all of one.
 inline constexpr int weatherEarlier=28,weatherLater=29;
 inline constexpr int mediaSourceButton=22,mediaOpenSource=37; // Choose the app to follow; bring that app forward.

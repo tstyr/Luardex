@@ -212,7 +212,8 @@ void App::drawPanelContent(HDC dc,RECT area) {
         drawWallpaperPanel(dc,area);
     }
     if(panel==Panel::fresh){
-        drawNoticeBanner(dc);
+        if(awayUi.card)drawWelcome(dc);
+        else drawNoticeBanner(dc);
         if(bannerArrival.sequence&&!ui::LabelLog::current()){
             // First paint of this arrival. Numbers only: notification text is never logged.
             const auto paintMs=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-bannerArrival.posted).count();
@@ -256,6 +257,7 @@ void App::panelWidgets(bool refresh) {
     };
     switch(panel){
     case Panel::plugin:pluginPanelWidgets();break;
+    case Panel::fresh:welcomeWidgets();break;
     case Panel::tray:
         for(int i=0;i<trayRows;++i)
             if(auto row=add(L"",trayRowFirst+i,0,0,1))SetPropW(row,ui::immediateSurfaceClick,reinterpret_cast<HANDLE>(1));
@@ -412,6 +414,7 @@ void App::panelCommand(int id,int event) {
         (id==controlDisplay&&launchTarget(L"ms-settings:display")))setPanel(Panel::closed);
     if(id==14)addWallpaper(dropdown);
     if(id==15){page=4;showTool(Tool::settings);}
+    if((id==welcomeNotices||id==welcomeTasks)&&buttonPressed(event)){welcomePressed(id);return;}
     if(id==listRefresh&&buttonPressed(event)){
         // From 40 on every notice of a control arrives here.
         if(networkPage())wifi.scan();
