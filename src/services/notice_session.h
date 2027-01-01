@@ -9,6 +9,13 @@ inline int failedReadStatus(std::optional<int> answered) {
     return !answered || *answered == 1 ? -2 : *answered;
 }
 
+// Whether a list read that worked also has to subscribe to the change event: only the first one after a time without
+// a list, so that a subscription Windows refuses is not asked for again with every poll. Without a package identity
+// there is no event.
+inline bool subscribeAfterRead(bool synced, bool identity, bool subscribed) {
+    return !synced && identity && !subscribed;
+}
+
 // Protected by Services::State::lock. A Windows call can finish after notifications have been
 // switched off and on again. Its result and its in-flight flags belong to the old session.
 struct NoticeSession {
@@ -17,6 +24,7 @@ struct NoticeSession {
     // Order list reads, removals and ID probes even if they all happen in one GetTickCount64 tick.
     unsigned long long order{};
     bool requesting{}, synced{}, syncing{}, dirty{}, probing{};
+    bool subscribe{}; // Asked of the UI thread: see subscribeAfterRead().
     ULONGLONG lastPoll{};
     unsigned probeFrom{};
     long probeError{};

@@ -72,7 +72,12 @@ void App::openWidgetSettings() {
     const auto plugin=widget->plugin,name=widget->widget;
     finishWidgetArrange(true);
     if(plugin.empty())page=weatherPage;
-    else{ page=pluginsPage;pluginPage.editId=plugin;pluginPage.editWidget=name; }
+    else{
+        page=pluginsPage;pluginPage.editId=plugin;pluginPage.editWidget=name;
+        // What was typed there before could leave this plugin out. The box may still be on screen with those words.
+        if(pluginSettingsOpen()&&pluginFilterEdit)SetWindowTextW(pluginFilterEdit,L"");
+        pluginPage.filter.clear();pluginPage.filterDraft.reset();
+    }
     showTool(Tool::settings);
     if(plugin.empty())return;
     if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);

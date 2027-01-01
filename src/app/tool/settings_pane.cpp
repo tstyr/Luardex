@@ -95,6 +95,7 @@ void App::fillSettingsPage(HWND kept) {
     // Nothing may point to the controls once they go.
     settingsRows.clear();galleryButtons.clear();
     toolList=gameEdit=ruleEdit=cityEdit=pluginFilterEdit=nullptr;
+    pluginPage.editDefinition.reset();
     pluginPage.sampleWindow=nullptr;pluginPage.sample.reset();
     settingsBody.motion={};
     for(HWND child=GetWindow(settingsBody.window,GW_CHILD);child;){
@@ -119,7 +120,11 @@ void App::fillSettingsPage(HWND kept) {
     case 11:builder.performance();break;
     case 12:builder.recovery();break;
     case 13:builder.about();break;
-    case pluginsPage:builder.plugins();break;
+    case pluginsPage:
+        builder.plugins();
+        // The filter can hide its plugin, or its widget is gone: no editor was made, and none may be taken as open.
+        if(!pluginPage.editDefinition){pluginPage.editId.clear();pluginPage.editWidget.clear();}
+        break;
     case launcherPage:builder.launcherSettings();break;
     case debugPage:builder.debug();break;
     }
