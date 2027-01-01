@@ -228,13 +228,13 @@ bool App::runPaletteRow(const AppItem& item) {
         break;
     }
     case PaletteCommandId::wallpaperPause:
-        if(cfg.video.empty())break; // The row says that nothing plays.
+        if(!videoPlays())break; // The row says that nothing plays.
         closeTool();
         stopVideo();
         break;
     case PaletteCommandId::wallpaperResume:
-        if(wallpaper&&wallpaper->active())break; // The row says that it plays.
-        if(const auto& path=cfg.video.empty()?stoppedVideo:cfg.video;!path.empty())showWallpaperPath(path);
+        if(videoPlays())break; // The row says that it plays.
+        if(!idleVideo().empty())showWallpaperPath(idleVideo());
         break;
     case PaletteCommandId::wallpaperNext:{
         const auto& offered=cfg.favorites.empty()?cfg.gallery:cfg.favorites;

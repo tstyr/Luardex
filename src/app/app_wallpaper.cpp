@@ -91,7 +91,10 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
             // Only where it is the file: without a player nothing opens, and that may pass.
             if ((back||!fs::exists(path,missing))&&!holdsPath(unplayableVideos,path)) unplayableVideos.push_back(path);
             // cfg.video stays: when its drive is away now, the next start finds it again.
-            if (!back) {video.clear();videoTrial.end();}
+            if (!back) {
+                endVideoTrial(); // One that nobody has seen play is not kept.
+                video.clear();
+            }
         }
     } else {
         const auto hr=wallpaper?wallpaper->staticImage(path,monitor,animationsEnabled()&&!safe&&!full):E_UNEXPECTED;

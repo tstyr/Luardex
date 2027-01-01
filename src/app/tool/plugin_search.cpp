@@ -77,10 +77,10 @@ std::vector<App::PluginSearchRow> App::pluginSearchRows() const {
             case PaletteCommandId::privacy:
                 told=liveUi.privacy.active()?L"プライバシーシールドをオフにします（今はオンです）":L"プライバシーシールドをオンにします（今はオフです）";
                 break;
-            case PaletteCommandId::wallpaperPause:if(cfg.video.empty())told=L"動画の壁紙は再生していません";break;
+            case PaletteCommandId::wallpaperPause:if(!videoPlays())told=L"動画の壁紙は再生していません";break;
             case PaletteCommandId::wallpaperResume:
-                if(wallpaper&&wallpaper->active())told=L"動画の壁紙は再生中です";
-                else if(cfg.video.empty()&&stoppedVideo.empty())told=L"止めた動画の壁紙はありません";
+                if(videoPlays())told=L"動画の壁紙は再生中です";
+                else if(idleVideo().empty())told=L"止めた動画の壁紙はありません";
                 break;
             case PaletteCommandId::wallpaperNext:
                 if(cfg.favorites.empty()&&cfg.gallery.empty())told=L"お気に入りにもギャラリーにも壁紙がありません";

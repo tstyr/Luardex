@@ -223,10 +223,10 @@ void App::nameWallpapers() {
 void App::showWallpaper() {
     if(panel!=Panel::wallpaper||!wallPane.window)return;
     if(const auto toggle=GetDlgItem(dropdown,detail+16)){
-        const bool playing=!cfg.video.empty();
+        const bool playing=videoPlays();
         const auto* caption=playing?L"動画を停止":L"動画を再開";
         if(windowText(toggle)!=caption){SetWindowTextW(toggle,caption);InvalidateRect(toggle,nullptr,FALSE);}
-        const bool wanted=playing||!stoppedVideo.empty();
+        const bool wanted=playing||!idleVideo().empty();
         if(!wanted&&GetFocus()==toggle)SetFocus(dropdown);
         ShowWindow(toggle,wanted?SW_SHOWNA:SW_HIDE);
     }
@@ -417,8 +417,8 @@ bool App::wallpaperCommand(int id) {
         return true;
     }
     if(id!=16)return false;
-    if(!cfg.video.empty())stopVideo();
-    else if(!stoppedVideo.empty())applyWallpaper(std::wstring(stoppedVideo),dropdown);
+    if(videoPlays())stopVideo();
+    else if(!idleVideo().empty())applyWallpaper(std::wstring(idleVideo()),dropdown);
     return true;
 }
 

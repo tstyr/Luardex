@@ -1597,6 +1597,9 @@ private:
     void addWallpaper(HWND owner);
     void applyWallpaper(const std::wstring& path,HWND owner,bool adding=false);
     void stopVideo();
+    bool videoPlays() const {return wallpaper&&wallpaper->active();}
+    // The video that can be started again: the one that is chosen and does not play, or the one stopped last.
+    const std::wstring& idleVideo() const {return cfg.video.empty()?stoppedVideo:cfg.video;}
     // The wallpaper page (panels/wallpaper_panel.cpp).
     WallpaperPane wallPane;
     WallpaperTab wallTab{};
