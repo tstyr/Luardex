@@ -16,7 +16,9 @@
 
 ## 標準タスクバーと復旧
 
-- 公開済みの alpha.9 までの版では、2 画面で起動したときに片方の標準タスクバーが隠れず、画面の端に残ることがある。未リリースの版では、隠した直後に Explorer が出し直したものも隠す（[#617](https://github.com/tstyr/Luardex/issues/617)）。Windows Server 2025 の 2 画面で確かめた。Windows 11 と Explorer を再起動した後は確かめていない。
+- 公開済みの alpha.9 までの版では、2 画面で起動したときに片方の標準タスクバーが隠れず、画面の端に残ることがある。未リリースの版では、隠した直後に Explorer が出し直したものも隠す（[#617](https://github.com/tstyr/Luardex/issues/617)、[#712](https://github.com/tstyr/Luardex/issues/712)）。Windows Server 2025 の 2 画面で、起動と Explorer の再起動を確かめた。Windows 11 では確かめていない。
+- 動画の壁紙が再生の途中で止まったとき（外付けドライブを外したときなど）、前の動画には自動で戻さない。デスクトップとランチャーの背景には Windows の静止画が出る。壁紙パネルの「再開」で再生し直せる（[#714](https://github.com/tstyr/Luardex/issues/714)）。
+- 次の 2 つの修正は、自動テストとコードの確認だけで、実際の条件では確かめていない。Bluetooth のペアリングを途中で中止したとき（[#672](https://github.com/tstyr/Luardex/issues/672)、機器が必要）。パッケージ版で通知の読み取りが一度失敗したとき（[#673](https://github.com/tstyr/Luardex/issues/673)、パッケージ版の登録が必要）。
 - 標準タスクバーは Ctrl+Alt+Shift+F12 か `Luardex.exe --restore-windows` で戻せる。 [復旧手順](recovery.md)
 - 復旧の記録を開けない・読み取れない状態が続く場合は、記録を失わないために起動を中止する。壊れた記録の退避と合わせて、自動テストだけで確認した。
 - サインアウトやシャットダウンを取り消した後にタスクバーを隠し直す動作は、終了メッセージを送る模擬でだけ確認した。
