@@ -824,6 +824,19 @@ void drawGlyph(Glyph glyph,RECT area,const ComPtr<ID2D1SolidColorBrush>& brush) 
         for(float x:{6.f,10.5f,15.f})target->FillRectangle(D2D1::RectF(x*sx,13.6f*sy,(x+3)*sx,16.6f*sy),brush.Get());
         break;
     case Glyph::widgets:rect(3,4,8.5f,16,1.8f);for(float y:{4.f,13.5f})rect(14.5f,y,6.5f,6.5f,1.5f);break;
+    case Glyph::store:{ // A shopping bag: its body, and the arch of the handle above it.
+        rect(4.5f,8.5f,15.f,12.f,2.5f);
+        ComPtr<ID2D1PathGeometry> handle;
+        ComPtr<ID2D1GeometrySink> sink;
+        if(SUCCEEDED(factory->CreatePathGeometry(&handle))&&SUCCEEDED(handle->Open(&sink))){
+            sink->BeginFigure(point(8.5f,8.5f),D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddArc(D2D1::ArcSegment(point(15.5f,8.5f),D2D1::SizeF(3.5f*sx,3.5f*sy),0,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL));
+            sink->EndFigure(D2D1_FIGURE_END_OPEN);
+            if(SUCCEEDED(sink->Close()))target->DrawGeometry(handle.Get(),brush.Get(),stroke);
+        }
+        break;
+    }
     case Glyph::wifi:{
         ComPtr<ID2D1PathGeometry> arcs;
         ComPtr<ID2D1GeometrySink> sink;

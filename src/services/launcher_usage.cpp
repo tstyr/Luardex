@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <charconv>
 #include <fstream>
+#include <sstream>
 
 namespace dx {
 namespace {
@@ -62,14 +63,32 @@ std::vector<std::wstring> frequentTargets(const std::vector<LauncherUse>& uses, 
 
 std::vector<std::wstring> latestTargets(const std::vector<LauncherUse>& uses) { return ordered(uses, false); }
 
-std::vector<LauncherUse> loadLauncherUsage(const std::filesystem::path& folder) {
+std::vector<LauncherUse> loadLauncherUsage(const std::filesystem::path& folder, LauncherUsageFile* state) {
     std::vector<LauncherUse> uses;
+    LauncherUsageFile ignored;
+    auto& found = state ? *state : ignored;
+    found = LauncherUsageFile::read;
     if (folder.empty()) return uses;
     std::error_code error;
     const auto file = folder / launcherUsageFile;
     const auto size = std::filesystem::file_size(file, error);
-    if (error || size == 0 || size > 2 * 1024 * 1024) return uses;
-    std::ifstream stream(file, std::ios::binary);
+    if (error) {
+        if (error.value() != ERROR_FILE_NOT_FOUND && error.value() != ERROR_PATH_NOT_FOUND) found = LauncherUsageFile::unread;
+        return uses;
+    }
+    if (size == 0) return uses;
+    if (size > 2 * 1024 * 1024) {
+        found = LauncherUsageFile::damaged;
+        return uses;
+    }
+    // All of it before any of it counts: a reading that fails on the way looks like the end of the file.
+    std::string bytes(static_cast<size_t>(size), '\0');
+    std::ifstream opened(file, std::ios::binary);
+    if (!opened.read(bytes.data(), static_cast<std::streamsize>(bytes.size()))) {
+        found = LauncherUsageFile::unread;
+        return uses;
+    }
+    std::istringstream stream(std::move(bytes));
     std::string line;
     while (uses.size() < launcherUsageLimit && std::getline(stream, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -84,14 +103,15 @@ std::vector<LauncherUse> loadLauncherUsage(const std::filesystem::path& folder) 
         if (use.target.empty() || use.target.size() > longestTarget) continue;
         uses.push_back(std::move(use));
     }
+    if (uses.empty()) found = LauncherUsageFile::damaged;
     return uses;
 }
 
-bool saveLauncherUsage(const std::filesystem::path& folder, const std::vector<LauncherUse>& uses) {
+bool saveLauncherUsage(const std::filesystem::path& folder, const std::vector<LauncherUse>& uses, bool backup) {
     if (folder.empty()) return false;
     std::string bytes;
     for (const auto& use : uses)
         bytes += std::to_string(use.count) + '\t' + std::to_string(use.last) + '\t' + narrow(use.target) + '\n';
-    return atomicWrite(folder / launcherUsageFile, bytes);
+    return atomicWrite(folder / launcherUsageFile, bytes, backup);
 }
 }

@@ -86,8 +86,39 @@ void checkRestoredSpace() {
     require(hidden.check(3000, recheck) == Check::idle, "a newer restore");
 }
 
+// A tray that was not visible at the moment of the hide, and comes into sight afterwards.
+void checkLateTray() {
+    const std::vector<Tray> known{{10, 4, 80}}, late{{20, 4, 80}};
+    std::string journal;
+    std::vector<unsigned> hidden;
+    bool writable{true}, guard{true}, current{true};
+    const auto run = [&](const std::vector<Tray>& before, const std::vector<Tray>& added) {
+        journal.clear();
+        hidden.clear();
+        return dx::addToJournalAndHide(before, added, [&](const std::string& bytes) {
+            require(hidden.empty(), "recorded before it is hidden");
+            if (writable) journal = bytes;
+            return writable;
+        }, [&](Tray) { return current; }, [&] { return guard; }, [&](Tray t) { hidden.push_back(t.window); return true; });
+    };
+    require(run(known, late) && hidden == std::vector<unsigned>{20} &&
+        journal == "DesktopExtension taskbar 1\n10 4 80\n20 4 80\n", "added to what is recorded, and hidden alone");
+    require(!run(known, {}) && !run({}, late) && journal.empty() && hidden.empty(), "nothing to add, or nothing to add it to");
+    require(!run(known, {{20, 5, 80}}) && !run(known, {{20, 4, 81}}) && !run(known, {{20, 4, 0}}) && journal.empty() &&
+        hidden.empty(), "a tray of another Explorer");
+    writable = false;
+    require(!run(known, late) && hidden.empty(), "not hidden without a record");
+    writable = true;
+    guard = false;
+    require(!run(known, late) && hidden.empty(), "not hidden without a guard");
+    guard = true;
+    current = false;
+    require(!run(known, late) && hidden.empty(), "not hidden after it was replaced");
+}
+
 int main() {
     checkRestoredSpace();
+    checkLateTray();
     Desktop normal;
     require(normal.run() && normal.attempts == 3 &&
         normal.journal == "DesktopExtension taskbar 1\n10 4 80\n20 4 80\n30 4 80\n", "journal format or monitors");

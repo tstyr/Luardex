@@ -4,11 +4,15 @@
 #include "app/tool/settings_pane.h"
 
 namespace dx {
+// The rows of a page, in the pane of the settings or in that of the store.
 struct App::SettingsPageBuilder {
     App& app;
-    const HWND body=app.settingsBody.window;
+    SettingsPane& pane;
+    std::vector<SettingsRow>& rows;
+    HWND& filterEdit; // Where the box that searches or filters the plugins is kept.
+    HWND kept{};      // The box of the store, when its page is made again around it.
+    const HWND body=pane.window;
     using Kind=SettingsColumns;
-    HWND kept{}; // The box of the store or of the page for a repository, when the page is made again around it.
 
     HWND label(std::wstring_view text,SettingsText style=SettingsText::body,int id=0);
     HWND action(std::wstring_view text,int id);
@@ -62,6 +66,7 @@ struct App::SettingsPageBuilder {
     HWND pill(std::wstring_view caption,int id,bool active);
     void storeCard(const PluginGalleryRow& each,bool large,PluginTrustTier tier,bool free);
     void pluginFromGitHub();
+    void store();
     void plugins();
 };
 } // namespace dx

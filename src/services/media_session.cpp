@@ -170,7 +170,10 @@ void refreshSession(const std::shared_ptr<S>& state) {
 }
 }
 
+// refreshSession() and readPlayback() ask other processes while they hold the lock. On the UI thread such a call lets
+// other messages in, and one of them may want the same lock. So everything here that leads to them runs on a worker.
 fire_and_forget service_detail::initMedia(std::shared_ptr<S> state) {
+    co_await resume_background();
     try {
         auto manager = co_await GlobalSystemMediaTransportControlsSessionManager::RequestAsync();
         {
@@ -213,7 +216,12 @@ fire_and_forget transportAction(std::shared_ptr<S> state, int command) {
     } catch (...) {}
     if (!success) log(L"GSMTC command failed");
 }
+fire_and_forget selectSession(std::shared_ptr<S> state) {
+    co_await resume_background();
+    refreshSession(state);
+}
 fire_and_forget sendSeeks(std::shared_ptr<S> state) {
+    co_await resume_background();
     for (;;) {
         GlobalSystemMediaTransportControlsSession session{nullptr};
         SeekRequest request{};
@@ -254,7 +262,7 @@ fire_and_forget sendSeeks(std::shared_ptr<S> state) {
 
 void Services::selectMedia(const std::wstring& source) {
     {std::lock_guard lock(state_->lock);state_->selectedMedia=source;}
-    refreshSession(state_);
+    selectSession(state_);
 }
 void Services::transport(int command) { transportAction(state_, command); }
 void Services::seekMedia(unsigned long long item, long long position) {

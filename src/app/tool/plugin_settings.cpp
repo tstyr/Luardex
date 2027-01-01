@@ -36,7 +36,7 @@ void App::syncPlugins() {
     }
     plugins->setStops(cfg.pluginStops); // First: a plugin that starts must not be told what was stopped.
     plugins->setEnabled(cfg.plugins);
-    deskPlugins.reset();
+    widgetUi.deskPlugins.reset();
     syncDeskWidgets();
 }
 
@@ -162,33 +162,36 @@ void App::pluginsChanged() {
         [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error&&a.hold==b.hold;});
     // A widget placed without its declaration stays so until the manifests are read again: once its plugin is found.
     const auto declares=[&](const auto& widget){return widget->undeclared&&pluginFoundSince(pluginSeen,next,widget->plugin);};
-    const bool found=std::any_of(deskWidgets.begin(),deskWidgets.end(),declares)||
-        std::any_of(deskBehind.begin(),deskBehind.end(),declares);
+    const bool found=std::any_of(widgetUi.deskWidgets.begin(),widgetUi.deskWidgets.end(),declares)||
+        std::any_of(widgetUi.deskBehind.begin(),widgetUi.deskBehind.end(),declares);
     pluginSeen=std::move(next);
     updatePluginItems();
     updatePluginPanel();
-    if(found){ deskPlugins.reset(); syncDeskWidgets(); } // It updates them as well.
+    if(found){ widgetUi.deskPlugins.reset(); syncDeskWidgets(); } // It updates them as well.
     else updateDeskWidgets();
     refreshPluginSearch();
     quickActionsSeen=pluginQuickActions();
     quickActionsChanged();
-    // The gallery shows no state of a running plugin. The installed page is made again as after other changes that
-    // come by themselves: not under words that are typed or composed in its filter.
-    if(states&&gallery.installedShown()&&tool&&toolType==Tool::settings&&page==pluginsPage){
+    // Made again as after other changes that come by themselves: not under words that are typed or composed in the
+    // filter. The store shows which plugins are turned on, and no more of a running one.
+    if(states&&storeOpen()&&cfg.plugins!=storeShownPlugins){
+        storeStale=true;
+        refreshStoreWindow();
+    }
+    if(states&&tool&&toolType==Tool::settings&&page==pluginsPage){
         // The lines of the rows at once: the page can have to wait. Not before the window is seen, which would
         // end the measuring that the page has just asked for.
         if(IsWindowVisible(tool)&&!toolClosing)updatePluginUsage();
-        if(pluginEditId.empty()){
-            pluginPageStale=true;
+        if(pluginPage.editId.empty()){
+            pluginPage.stale=true;
             refreshPluginPage();
         }
     }
 }
 
 void App::updatePluginUsage() {
-    const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing&&
-        gallery.installedShown();
-    if(!shown||!plugins||!settingsBody.window){
+    const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing;
+    if(!shown||!plugins||!settingsBody.window||cfg.plugins.empty()){ // Turning one on makes the page again.
         KillTimer(bar,pluginUsageTimer);
         if(plugins)plugins->setMonitoring(false);
         return;
@@ -201,30 +204,30 @@ void App::updatePluginUsage() {
         if(before==value)return; // Unchanged figures are not drawn again.
         RECT area{};
         GetClientRect(text,&area);
-        const auto tall=[&](const std::wstring& words){ // As layoutSettings() measures it.
+        const auto tall=[&](const std::wstring& words){ // As layoutPaneRows() measures it.
             return ui::textSize(words.empty()?L" ":words,smallFont,std::max(1,static_cast<int>(area.right))).cy;
         };
         resized|=tall(before)!=tall(value);
         SetWindowTextW(text,value.c_str());
-        InvalidateRect(text,nullptr,TRUE);
+        InvalidateRect(text,nullptr,FALSE);
     };
     // The line under each switch as well: the page can be waiting to be made again, as under words being
     // composed, and it must not go on saying that a plugin runs while the figures under it say that it does not.
     const auto statuses=plugins->status();
-    for(size_t row=0;row<pluginRows.size()&&row<pluginRowListed.size();++row){
-        const auto& id=pluginRows[row];
+    for(size_t row=0;row<pluginPage.rows.size()&&row<pluginPage.rowListed.size();++row){
+        const auto& id=pluginPage.rows[row];
         if(std::find(cfg.plugins.begin(),cfg.plugins.end(),id)==cfg.plugins.end())continue;
         const auto now=std::find_if(statuses.begin(),statuses.end(),
             [&](const PluginStatus& plugin){return plugin.id==id;});
-        const auto state=describePluginRow(true,pluginRowListed[row],{},now==statuses.end()?nullptr:&*now,
+        const auto state=describePluginRow(true,pluginPage.rowListed[row],{},now==statuses.end()?nullptr:&*now,
             std::any_of(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),
                 [&](const PluginWidgetPlacement& placed){return placed.plugin==id;}));
         show(pluginStateText+static_cast<int>(row),state.line+L"\n"+id);
     }
     for(const auto& usage:plugins->usage()){
-        const auto row=std::find(pluginRows.begin(),pluginRows.end(),usage.id);
-        if(row==pluginRows.end())continue;
-        const int number=static_cast<int>(row-pluginRows.begin());
+        const auto row=std::find(pluginPage.rows.begin(),pluginPage.rows.end(),usage.id);
+        if(row==pluginPage.rows.end())continue;
+        const int number=static_cast<int>(row-pluginPage.rows.begin());
         show(pluginUsageText+number,describePluginUsage(usage));
         show(pluginFailureText+number,describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,
             std::any_of(pluginSeen.begin(),pluginSeen.end(),[&](const PluginStatus& plugin){
@@ -247,7 +250,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginReload||id==pluginRetry){
         if(id==pluginRetry&&plugins)plugins->retry();
         forgetPluginList(); // Asked for: the folder is read again.
-        deskPlugins.reset();
+        widgetUi.deskPlugins.reset();
         syncDeskWidgets();
         buildTool();
         return true;
@@ -255,10 +258,10 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginWidgetArrange){ startWidgetArrange(); return true; } // Also on the page of the widgets.
     if(page!=pluginsPage)return false;
     if(handlePluginWidgetSettings(id,change))return true;
-    // A listed plugin is got by what the files say then (listedVersion), so the page made next has to show the same.
-    // Reloading the list asks for what is installed as well.
-    if((id>=galleryGet&&id<galleryGet+static_cast<int>(pluginGalleryPageSize))||
-        (id>=pluginUpdate&&id<pluginUpdate+pluginListLimit)||id==galleryReload)forgetPluginList();
+    if(id==openPluginStoreSetting){
+        showPluginStore();
+        return true;
+    }
     if(handlePluginGallery(id))return true;
     if(id==pluginAdd){
         addPluginPackage();
@@ -266,14 +269,14 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     }
     if(id==pluginFilterApply){
         if(const auto control=GetDlgItem(settingsBody.window,setting+pluginFilterField))
-            pluginFilter=windowText(control);
-        pluginFilterDraft.reset();
+            pluginPage.filter=windowText(control);
+        pluginPage.filterDraft.reset();
         buildTool();
         return true;
     }
     const int removeRow=id-pluginRemove;
-    if(removeRow>=0&&removeRow<static_cast<int>(pluginRows.size())){
-        removePlugin(std::wstring(pluginRows[static_cast<size_t>(removeRow)])); // The page is rebuilt.
+    if(removeRow>=0&&removeRow<static_cast<int>(pluginPage.rows.size())){
+        removePlugin(std::wstring(pluginPage.rows[static_cast<size_t>(removeRow)])); // The page is rebuilt.
         return true;
     }
     // What is saved and what is approved go by the files as they are now, never by what the page shows.
@@ -284,13 +287,13 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         return std::nullopt;
     };
     if(id==pluginCloseEditor){
-        pluginEditId.clear();
-        pluginEditWidget.clear();
+        pluginPage.editId.clear();
+        pluginPage.editWidget.clear();
         buildTool();
         return true;
     }
-    if(const int at=id-pluginValue;at>=0&&pluginEditDefinition&&at<static_cast<int>(pluginEditDefinition->fields.size())){
-        const auto& field=pluginEditDefinition->fields[static_cast<size_t>(at)];
+    if(const int at=id-pluginValue;at>=0&&pluginPage.editDefinition&&at<static_cast<int>(pluginPage.editDefinition->fields.size())){
+        const auto& field=pluginPage.editDefinition->fields[static_cast<size_t>(at)];
         const auto shown=windowText(GetDlgItem(settingsBody.window,setting+id));
         std::vector<SettingOption> options;
         if(field.type==PluginField::Type::boolean)for(const auto* name:switchChoices)options.push_back({name});
@@ -302,11 +305,11 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         return true;
     }
     if(id==pluginSave){
-        const auto manifest=find(pluginEditId);
-        const auto* widget=manifest&&!pluginEditWidget.empty()?manifest->widget(pluginEditWidget):nullptr;
-        const auto* definition=!manifest?nullptr:!pluginEditWidget.empty()?(widget?&widget->settings:nullptr):
+        const auto manifest=find(pluginPage.editId);
+        const auto* widget=manifest&&!pluginPage.editWidget.empty()?manifest->widget(pluginPage.editWidget):nullptr;
+        const auto* definition=!manifest?nullptr:!pluginPage.editWidget.empty()?(widget?&widget->settings:nullptr):
             &manifest->settings;
-        if(!definition||!*definition||*definition!=pluginEditDefinition){
+        if(!definition||!*definition||*definition!=pluginPage.editDefinition){
             MessageBoxW(tool,L"設定の定義を読み込めませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
             return true;
         }
@@ -327,33 +330,33 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         }
         if(widget){
             const auto placed=std::find_if(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),
-                [&](const PluginWidgetPlacement& each){return each.plugin==pluginEditId&&each.widget==pluginEditWidget;});
+                [&](const PluginWidgetPlacement& each){return each.plugin==pluginPage.editId&&each.widget==pluginPage.editWidget;});
             if(placed!=cfg.pluginWidgets.end())placed->settings=
                 pluginSettingsData(**definition,values).GetNamedObject(L"values").Stringify();
             change.changed=true;
-            deskPlugins.reset(); // As above: one read earlier may lack the declaration just used.
+            widgetUi.deskPlugins.reset(); // As above: one read earlier may lack the declaration just used.
         }else{
             if(!savePluginValues(dataPath(),*manifest,values)){
                 MessageBoxW(tool,L"プラグインの設定を保存できませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
                 return true;
             }
-            if(plugins)plugins->settingsChanged(pluginEditId);
+            if(plugins)plugins->settingsChanged(pluginPage.editId);
         }
-        pluginEditId.clear();
-        pluginEditWidget.clear();
+        pluginPage.editId.clear();
+        pluginPage.editWidget.clear();
         buildTool();
         return true;
     }
     const int detailRow=id-pluginDetailOpen;
-    if(detailRow>=0&&detailRow<static_cast<int>(pluginRows.size())){
-        const auto& target=pluginRows[static_cast<size_t>(detailRow)];
-        pluginDetailId=pluginDetailId==target?std::wstring{}:target;
+    if(detailRow>=0&&detailRow<static_cast<int>(pluginPage.rows.size())){
+        const auto& target=pluginPage.rows[static_cast<size_t>(detailRow)];
+        pluginPage.detailId=pluginPage.detailId==target?std::wstring{}:target;
         buildTool();
         return true;
     }
     const int permissionRow=id-pluginPermission;
-    if(permissionRow>=0&&permissionRow<static_cast<int>(pluginPermissionRows.size())){
-        const auto stop=pluginStopKey(pluginDetailId,pluginPermissionRows[static_cast<size_t>(permissionRow)]);
+    if(permissionRow>=0&&permissionRow<static_cast<int>(pluginPage.permissionRows.size())){
+        const auto stop=pluginStopKey(pluginPage.detailId,pluginPage.permissionRows[static_cast<size_t>(permissionRow)]);
         if(!std::erase(cfg.pluginStops,stop)){
             if(cfg.pluginStops.size()>=pluginStopLimit){ // One more would not be read back.
                 MessageBoxW(tool,L"これ以上は止められません。",L"プラグイン",MB_OK|MB_ICONWARNING);
@@ -366,31 +369,31 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         return true;
     }
     const int editorRow=id-pluginEdit;
-    if(editorRow>=0&&editorRow<static_cast<int>(pluginRows.size())){
-        pluginEditId=pluginRows[static_cast<size_t>(editorRow)];
-        pluginEditWidget.clear();
+    if(editorRow>=0&&editorRow<static_cast<int>(pluginPage.rows.size())){
+        pluginPage.editId=pluginPage.rows[static_cast<size_t>(editorRow)];
+        pluginPage.editWidget.clear();
         forgetPluginList(); // The fields are those that saving will ask for: it reads the files again.
         buildTool();
         if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
         return true;
     }
     const int restartRow=id-pluginRestart;
-    if(restartRow>=0&&restartRow<static_cast<int>(pluginRows.size())){
-        if(!safe&&plugins)plugins->restart(pluginRows[static_cast<size_t>(restartRow)]);
+    if(restartRow>=0&&restartRow<static_cast<int>(pluginPage.rows.size())){
+        if(!safe&&plugins)plugins->restart(pluginPage.rows[static_cast<size_t>(restartRow)]);
         return true;
     }
     const int stopRow=id-pluginStop;
-    if(stopRow>=0&&stopRow<static_cast<int>(pluginRows.size())){
-        if(!safe&&plugins)plugins->stop(pluginRows[static_cast<size_t>(stopRow)]);
+    if(stopRow>=0&&stopRow<static_cast<int>(pluginPage.rows.size())){
+        if(!safe&&plugins)plugins->stop(pluginPage.rows[static_cast<size_t>(stopRow)]);
         return true;
     }
     const int row=id-pluginToggle;
-    if(row<0||row>=static_cast<int>(pluginRows.size()))return false;
+    if(row<0||row>=static_cast<int>(pluginPage.rows.size()))return false;
     if(safe)return true;
-    const auto target=pluginRows[static_cast<size_t>(row)]; // The page can be rebuilt while asking.
+    const auto target=pluginPage.rows[static_cast<size_t>(row)]; // The page can be rebuilt while asking.
     if(!std::erase(cfg.plugins,target)){
         // Its files are on their way: what is approved now might not be what stays.
-        if(target==packageChanging&&packageWorkBusy())return true;
+        if(target==pluginPage.packageChanging&&packageWorkBusy(tool))return true;
         if(cfg.plugins.size()>=pluginMaxStandby){
             MessageBoxW(tool,(L"有効にできるプラグインは "+std::to_wstring(pluginMaxStandby)+L" 個までです。").c_str(),
                 L"プラグイン",MB_OK|MB_ICONINFORMATION);
@@ -434,18 +437,18 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
 bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
     const auto rowOf=[&](int first){
         const int row=id-first;
-        return row>=0&&row<static_cast<int>(pluginWidgetRows.size())?row:-1;
+        return row>=0&&row<static_cast<int>(pluginPage.widgetRows.size())?row:-1;
     };
     const int place=rowOf(pluginWidgetPlace),show=rowOf(pluginWidgetShow),edit=rowOf(pluginWidgetEdit);
     const int row=place>=0?place:show>=0?show:edit;
     if(row<0)return false;
     if(safe)return true;
-    const auto [plugin,widget]=pluginWidgetRows[static_cast<size_t>(row)];
+    const auto [plugin,widget]=pluginPage.widgetRows[static_cast<size_t>(row)];
     const auto placed=std::find_if(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),
         [&](const PluginWidgetPlacement& each){return each.plugin==plugin&&each.widget==widget;});
     if(edit>=0){
-        pluginEditId=plugin;
-        pluginEditWidget=widget;
+        pluginPage.editId=plugin;
+        pluginPage.editWidget=widget;
         forgetPluginList(); // As for the settings of a plugin.
         buildTool();
         if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
@@ -474,7 +477,7 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
                 break;
             }
     }
-    if(change.changed)deskPlugins.reset(); // A widget placed now takes its declaration as it is now.
+    if(change.changed)widgetUi.deskPlugins.reset(); // A widget placed now takes its declaration as it is now.
     return true;
 }
 

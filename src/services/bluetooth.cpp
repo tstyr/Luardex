@@ -140,7 +140,7 @@ public:
         if(!info)return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
         return guarded([&]{
             const auto custom=info.Pairing().Custom();
-            const unsigned turn=++shared_->turn;
+            const unsigned turn=nextTurn();
             const auto token=custom.PairingRequested([shared=shared_,id,turn](auto&&,const we::DevicePairingRequestedEventArgs& args){
                 if(shared->turn!=turn)return;
                 BluetoothEvent event{BluetoothNews::asked,id};
@@ -150,7 +150,8 @@ public:
                 case we::DevicePairingKinds::ConfirmPinMatch:{
                     event.pin=args.Pin();event.answer=true;
                     std::lock_guard lock(shared->mutex);
-                    if(!shared->events)return;
+                    // Given up since the check above: a question kept now would have nobody to answer it.
+                    if(!shared->events||shared->turn!=turn)return;
                     shared->question=args.GetDeferral();shared->asked=args;
                     break;
                 }
@@ -180,12 +181,17 @@ public:
         guarded([&]{if(asked&&yes)asked.Accept();if(question)question.Complete();}); // Without Accept it is a no.
     }
     void stopPairing() override {
-        ++shared_->turn;
+        nextTurn();
         answer(false);
         guarded([&]{if(pairing_)pairing_.Cancel();});
         pairing_=nullptr;
     }
 private:
+    // Under the lock, so that a question is either kept before this and answered by stopPairing(), or not kept at all.
+    unsigned nextTurn() {
+        std::lock_guard lock(shared_->mutex);
+        return ++shared_->turn;
+    }
     template<class Work> static HRESULT guarded(Work&& work) {
         try{work();return S_OK;}
         catch(const winrt::hresult_error& error){return error.code();}

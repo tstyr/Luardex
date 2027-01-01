@@ -25,7 +25,7 @@ SIZE controlTileSize(ControlTile::Kind kind) {
 // The parts for what is known now, in the room that layoutDropdown() leaves a panel below the bar.
 ControlLayout App::fittingControlRows() const {
     const int room=std::max(0,dropdownRoom())*96/static_cast<int>(scaledDpi(dpi,cfg.uiScale));
-    return controlLayout(radio.brightness>=0,radio.battery.present(),shownQuickActions.size(),room,!safe);
+    return controlLayout(radio.brightness>=0,radio.battery.present(),shownQuickActions.size(),room,!safe,galleryOffered());
 }
 
 // The bar, the work area or the scale moved: built anew where that changes what fits.
@@ -70,6 +70,7 @@ void App::controlCenterWidgets() {
     };
     controlCards={networkCard(radio,*wifi.snapshot()),bluetoothCard(radio)};
     if(rows.allOnTop)add(L"プラグインの操作をすべて表示",pluginTilesAll,rows.pluginAll);
+    if(rows.showStore)add(uiText(L"プラグインストア"),controlStore,rows.store);
     add(L"設定",13,rows.settings);
     add(L"",10,rows.network);
     add(L"",11,rows.bluetooth);
@@ -293,6 +294,7 @@ std::vector<ui::Plate> App::controlCenterPlates() const {
     const auto add=[&](const ControlBox& box,Kind kind,int id){
         addControlPlates(plates,box,kind,dropdownHover&&GetDlgCtrlID(dropdownHover)==detail+id);
     };
+    if(rows.showStore)add(rows.store,Kind::settings,controlStore);
     add(rows.settings,Kind::settings,13);
     if(rows.showBattery){
         const auto& at=rows.battery;
@@ -372,6 +374,7 @@ ControlTile App::controlTile(int choice) const {
         tile.bars=card.bars;
     }else if(choice==8)tile={Kind::mute,Glyph::sound,{},{},volumeMuted};
     else if(choice==13)tile={Kind::settings,Glyph::settings};
+    else if(choice==controlStore)tile={Kind::settings,Glyph::store};
     else if(choice>=sceneFirst&&choice<sceneFirst+static_cast<int>(sceneOrder.size())){
         const auto mode=sceneOrder[static_cast<size_t>(choice-sceneFirst)];
         tile={Kind::scene,{},sceneName(mode),{},mode==activeLayout};
@@ -644,7 +647,7 @@ void App::showControlTip() {
         first=mode==LayoutMode::regular?L"前面のアプリや電源に合わせて切り替えます":
             !cfg.autoScene&&cfg.layoutMode==static_cast<int>(mode)?sceneName(mode)+L"に固定しています":sceneName(mode)+L"に固定します";
         if(mode!=LayoutMode::regular)second=sceneName(LayoutMode::regular)+L"を押すと自動に戻ります";
-    }else if(id==13||id==8)first=windowText(dropdownHover);
+    }else if(id==13||id==controlStore||id==8)first=windowText(dropdownHover);
     else for(const auto& action:controlActions)if(action.id==id)first=action.name;
     if(first.empty())return;
     trayTip.lines={first,second};
