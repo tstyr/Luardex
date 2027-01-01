@@ -66,18 +66,20 @@ struct PluginUsage {
 };
 
 // The two lines the settings show under a plugin that is turned on.
-inline std::wstring describePluginUsage(const PluginUsage& usage) {
+inline std::wstring describePluginUsage(const PluginUsage& usage, bool english = false) {
     wchar_t first[128]{}, second[160]{};
-    if (!usage.running) std::swprintf(first, 128, L"実行していません");
-    else if (!usage.memory) std::swprintf(first, 128, L"計測中");
-    else std::swprintf(first, 128, L"%lsCPU %.1f%%（1 コア比） · メモリ %.1f MB · 稼働 %llu 分",
-        usage.busy ? L"高負荷 · " : L"", usage.cpuPercent, static_cast<double>(usage.memory) / (1024 * 1024),
-        static_cast<unsigned long long>(usage.uptimeMs / 60000));
+    if (!usage.running) std::swprintf(first, 128, english ? L"Not running" : L"実行していません");
+    else if (!usage.memory) std::swprintf(first, 128, english ? L"Measuring" : L"計測中");
+    else std::swprintf(first, 128, english ? L"%lsCPU %.1f%% (of one core) · Memory %.1f MB · Up %llu min" :
+            L"%lsCPU %.1f%%（1 コア比） · メモリ %.1f MB · 稼働 %llu 分",
+        !usage.busy ? L"" : english ? L"High load · " : L"高負荷 · ", usage.cpuPercent,
+        static_cast<double>(usage.memory) / (1024 * 1024), static_cast<unsigned long long>(usage.uptimeMs / 60000));
     wchar_t answers[48]{};
     if (usage.p95Microseconds) std::swprintf(answers, 48, L"%.1f / P95 %.1f ms",
         usage.averageMicroseconds / 1000.0, usage.p95Microseconds / 1000.0);
-    else std::swprintf(answers, 48, L"未計測"); // Nothing has been asked of it since it started.
-    std::swprintf(second, 160, L"応答 %ls · 通信 %llu · 起動 %u · 時間切れ %u · エラー %u", answers,
+    else std::swprintf(answers, 48, english ? L"not measured" : L"未計測"); // Nothing has been asked of it since it started.
+    std::swprintf(second, 160, english ? L"Response %ls · Messages %llu · Starts %u · Timeouts %u · Errors %u" :
+            L"応答 %ls · 通信 %llu · 起動 %u · 時間切れ %u · エラー %u", answers,
         static_cast<unsigned long long>(usage.messages), usage.starts, usage.timeouts, usage.errors);
     return std::wstring(first) + L"\n" + second;
 }

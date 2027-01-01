@@ -8,7 +8,32 @@
 // Why a plugin stopped, for the person who uses it. The host, the logs and the plugin tool keep the English
 // reasons, which authors search for; only what the app shows goes through here.
 namespace dx {
-inline std::wstring describePluginReason(std::wstring_view reason) {
+// For the English interface: the host's own words, and in English the reasons that are for the user from the start.
+inline std::wstring describePluginReasonEnglish(std::wstring_view reason) {
+    constexpr struct {std::wstring_view reason;const wchar_t* text;} known[]{
+        {L"再承認が必要です。オフにしてからオンにしてください。",L"It needs your approval again. Turn it off and on."},
+        {L"停止中です。「再起動」で再開します。",L"Stopped. Restart starts it again."},
+        {L"the manifest changed; verify the plugin and enable it again",
+            L"Its contents changed. Check the plugin, then turn it off and on."},
+    };
+    for(const auto& each:known)if(each.reason==reason)return each.text;
+    std::wstring words(reason);
+    // As pluginUnmetRequirement() has them, with versions or names of features in between.
+    constexpr std::wstring_view newer=L" 以降が必要です（この版は ",lacks=L"この版の Luardex にない機能が必要です: ";
+    if(const auto at=reason.find(newer);reason.starts_with(L"Luardex ")&&at!=reason.npos&&reason.ends_with(L"）"))
+        return L"Needs "+words.substr(0,at)+L" or later (this is "+
+            words.substr(at+newer.size(),words.size()-at-newer.size()-1)+L")";
+    if(reason.starts_with(lacks)){
+        words=L"Needs features this Luardex does not have: ";
+        for(const auto letter:reason.substr(lacks.size()))words+=letter==L'、'?std::wstring(L", "):std::wstring(1,letter);
+        return words;
+    }
+    if(!words.empty()&&words[0]>=L'a'&&words[0]<=L'z'&&!reason.starts_with(L"plugin.json"))
+        words[0]=static_cast<wchar_t>(words[0]-L'a'+L'A');
+    return words;
+}
+inline std::wstring describePluginReason(std::wstring_view reason,bool english=false) {
+    if(english)return describePluginReasonEnglish(reason);
     // Some reasons are for the user from the start. What follows a colon can come from the plugin itself.
     if(reason.empty()||std::ranges::any_of(reason.substr(0,reason.find(L": ")),
         [](wchar_t each){return each>=0x3040&&each<=0x9fff;}))return std::wstring(reason);
@@ -39,9 +64,11 @@ inline std::wstring describePluginReason(std::wstring_view reason) {
     return L"プラグインに誤りがあります（"+words+L"）";
 }
 // Why a plugin that is enabled and needed waits, or empty while it does not.
-inline std::wstring describePluginWait(PluginHold hold) {
-    if(hold==PluginHold::budget)return L"同時に動かせる数に達しているため、空くまで待っています。";
-    if(hold==PluginHold::scene)return L"いまの場面が終わるまで休止しています。";
+inline std::wstring describePluginWait(PluginHold hold,bool english=false) {
+    if(hold==PluginHold::budget)return english?L"As many plugins as can run at once are running.":
+        L"同時に動かせる数に達しているため、空くまで待っています。";
+    if(hold==PluginHold::scene)return english?L"It continues after the current layout profile.":
+        L"いまの場面が終わるまで休止しています。";
     return {};
 }
 // The states a widget gives a plugin that is not running. Each fits the narrowest widget.
@@ -126,8 +153,14 @@ WidgetNotice widgetNotice(std::wstring_view name,std::wstring_view message,int w
 }
 // The line under a plugin's figures on the settings page: how often it failed since the app started and the last
 // reason. Empty while it has not failed.
-inline std::wstring describePluginFailures(uint64_t count,std::wstring_view last,bool limited) {
+inline std::wstring describePluginFailures(uint64_t count,std::wstring_view last,bool limited,bool english=false) {
     if(last.empty())return {};
+    if(english){
+        auto told=L"Failures: "+std::to_wstring(count)+L" · Latest: "+describePluginReasonEnglish(last);
+        if(limited)told+=L"\nRestarted "+std::to_wstring(pluginRestartDelaysMs.size())+
+            L" times within 10 minutes. It stays stopped until you press Restart.";
+        return told;
+    }
     auto line=L"異常 "+std::to_wstring(count)+L" 回 · 直近: "+describePluginReason(last);
     if(limited)line+=L"\n10 分の間に "+std::to_wstring(pluginRestartDelaysMs.size())+
         L" 回まで再開しました。「再起動」を押すまで止めたままにします。";

@@ -27,15 +27,15 @@ void App::SettingsPageBuilder::settingsFields(const PluginSettings& definition,c
     for(const auto& field:definition.fields){
         const auto& value=values[static_cast<size_t>(fieldIndex)];
         const int id=pluginValue+fieldIndex++;
-        const std::wstring title=field.label+(field.type==PluginField::Type::integer?L"（整数）":
-            field.type==PluginField::Type::number?L"（数値）":L"");
+        const std::wstring title=field.label+(field.type==PluginField::Type::integer?app.uiText(L"（整数）"):
+            field.type==PluginField::Type::number?app.uiText(L"（数値）"):std::wstring{});
         const auto caption=label(title);
         HWND input{};
         const auto* on=std::get_if<bool>(&value);
         const bool listed=on||field.type==PluginField::Type::choice;
         if(listed){
-            // As it is, without uiText(): saving reads the choice back from the button.
-            const auto shown=on?std::wstring(switchChoices[*on]):pluginChoiceShown(field,std::get<std::wstring>(value));
+            // The plugin's own choices as they are, without uiText(): saving reads them back from the button.
+            const auto shown=on?app.uiText(switchChoices[*on]):pluginChoiceShown(field,std::get<std::wstring>(value));
             input=app.button(body,shown.c_str(),setting+id,0,0,1);
             SetPropW(input,settingChoice,reinterpret_cast<HANDLE>(1));
         }else if(const auto valueText=std::get_if<std::wstring>(&value)){
@@ -59,9 +59,10 @@ void App::SettingsPageBuilder::pluginWidget(const std::wstring& plugin,const Plu
     const auto placed=std::find_if(app.cfg.pluginWidgets.begin(),app.cfg.pluginWidgets.end(),
         [&](const PluginWidgetPlacement& each){return each.plugin==plugin&&each.widget==widget.id;});
     const bool on=placed!=app.cfg.pluginWidgets.end();
-    toggle((widget.name+L"をデスクトップに置く").c_str(),pluginWidgetPlace+row,on);
+    const bool english=app.cfg.englishInterface;
+    toggle((english?L"Place on the desktop: "+widget.name:widget.name+L"をデスクトップに置く").c_str(),pluginWidgetPlace+row,on);
     if(!on)return;
-    toggle((widget.name+L"を表示").c_str(),pluginWidgetShow+row,placed->visible);
+    toggle((english?L"Show: "+widget.name:widget.name+L"を表示").c_str(),pluginWidgetShow+row,placed->visible);
     if(!widget.settings)return;
     if(app.pluginPage.editId!=plugin||app.pluginPage.editWidget!=widget.id){
         command(widget.name.c_str(),L"ウィジェットの設定",pluginWidgetEdit+row);
@@ -76,7 +77,7 @@ void App::SettingsPageBuilder::pluginWidget(const std::wstring& plugin,const Plu
 void App::SettingsPageBuilder::pluginDetail(const std::wstring& id,const PluginManifest& manifest) {
     const auto stopped=pluginStoppedPermissions(app.cfg.pluginStops,id);
     for(const auto& permission:manifest.permissions){
-        const auto told=describePluginPermission(permission);
+        const auto told=describePluginPermission(permission,app.cfg.englishInterface);
         const bool given=std::find(stopped.begin(),stopped.end(),permission)==stopped.end();
         toggle(told.name.c_str(),pluginPermission+static_cast<int>(app.pluginPage.permissionRows.size()),given,told.detail);
         app.pluginPage.permissionRows.push_back(permission);
@@ -293,8 +294,12 @@ void App::SettingsPageBuilder::plugins() {
         text(L"セーフモードではプラグインを起動しません。");
         return;
     }
-    text(std::to_wstring(pluginMaxStandby)+L" 個まで有効にできます。同時に動くのは "+std::to_wstring(pluginMaxRunning)+
-        L" 個までで、残りは必要になるまで CPU を使わずに待機します。",{},0,0,SettingsText::note);
+    const bool english=app.cfg.englishInterface;
+    const auto most=std::to_wstring(pluginMaxStandby),atOnce=std::to_wstring(pluginMaxRunning);
+    text(english?L"Up to "+most+L" plugins can be turned on. At most "+atOnce+
+            L" run at once; the others wait without using the CPU until they are needed.":
+        most+L" 個まで有効にできます。同時に動くのは "+atOnce+
+            L" 個までで、残りは必要になるまで CPU を使わずに待機します。",{},0,0,SettingsText::note);
     // Away from this thread: the sizes and the kept list. Not wanted(), which is for what the store shows.
     if(!app.pluginPage.gallery.sized&&!app.pluginPage.gallery.fetch.busy())app.requestGalleryList(PluginGalleryFetch::List::disk);
     const auto* published=app.pluginPage.gallery.list&&app.pluginPage.gallery.list->index?&*app.pluginPage.gallery.list->index:nullptr;
@@ -318,9 +323,9 @@ void App::SettingsPageBuilder::plugins() {
     if(!found.empty()||!app.pluginPage.filter.empty()){
         const auto field=filterEdit=
             edit(app.pluginPage.filterDraft.value_or(app.pluginPage.filter),pluginFilterField);
-        SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
+        SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(app.uiText(L"名前か ID の一部").c_str()));
         if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
-        nameControl(field,L"導入済みのプラグインを絞り込む");
+        nameControl(field,app.uiText(L"導入済みのプラグインを絞り込む"));
         add(Kind::search,{field,action(L"絞り込む",pluginFilterApply)});
     }
     // Each plugin has a card of its own, with everything that concerns it.
@@ -332,7 +337,7 @@ void App::SettingsPageBuilder::plugins() {
         const auto state=describePluginRow(on,manifest!=nullptr,
             manifest?pluginUnmetRequirement(*manifest):std::wstring{},status,
             std::any_of(app.cfg.pluginWidgets.begin(),app.cfg.pluginWidgets.end(),
-                [&](const PluginWidgetPlacement& placed){return placed.plugin==id;}));
+                [&](const PluginWidgetPlacement& placed){return placed.plugin==id;}),english);
         card();
         const int number=static_cast<int>(app.pluginPage.rows.size());
         const int editId=pluginEdit+number;
@@ -343,11 +348,12 @@ void App::SettingsPageBuilder::plugins() {
         if(manifest){
             if(app.galleryAvailable())
                 text(app.pluginSizeLine(id),{},setting+pluginSizeText+number,0,SettingsText::note);
-            text(L"受け取る情報: "+pluginPermissionSummary(manifest->permissions,
-                pluginStoppedPermissions(app.cfg.pluginStops,id)),{},0,0,SettingsText::note);
+            text((english?L"Information it receives: ":L"受け取る情報: ")+pluginPermissionSummary(manifest->permissions,
+                pluginStoppedPermissions(app.cfg.pluginStops,id),english),{},0,0,SettingsText::note);
         }
         if(listedPlugin)if(const auto have=listed.find(id);have!=listed.end()){
-            const auto update=pluginStoreRow(pluginGalleryRow(*listedPlugin,&have->second));
+            auto update=pluginStoreRow(pluginGalleryRow(*listedPlugin,&have->second));
+            if(english)update.state=pluginUpdateEnglish(update,have->second);
             if(update.action==PluginGalleryAction::update&&free&&app.pluginPage.packageChanging!=id){
                 text(update.state,{},0,0,SettingsText::note);
                 const auto what=label(name); // Read out as "name, 更新".
@@ -363,9 +369,9 @@ void App::SettingsPageBuilder::plugins() {
         if(on&&app.plugins&&!state.gone){
             std::wstring figures,failures;
             for(const auto& usage:app.plugins->usage())if(usage.id==id){
-                figures=describePluginUsage(usage);
+                figures=describePluginUsage(usage,english);
                 // Counted since the app started, like the figures; nothing of it is saved.
-                failures=describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,state.limited);
+                failures=describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,state.limited,english);
             }
             text(figures,{},setting+pluginUsageText+number,52,SettingsText::note);
             if(!failures.empty())text(failures,{},setting+pluginFailureText+number,0,SettingsText::note);
@@ -414,7 +420,7 @@ void App::SettingsPageBuilder::plugins() {
     }
     if(std::any_of(found.begin(),found.end(),[](const PluginManifestResult& result){return !result.manifest;}))card();
     for(const auto& result:found)
-        if(!result.manifest)text(result.folder.filename().wstring(),describePluginReason(result.error));
+        if(!result.manifest)text(result.folder.filename().wstring(),describePluginReason(result.error,english));
     // Not beside one that is turned on and gone: it is listed above.
     if(found.empty()&&app.cfg.plugins.empty()){
         card();

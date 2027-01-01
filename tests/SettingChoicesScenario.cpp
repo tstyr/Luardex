@@ -25,6 +25,12 @@ std::vector<std::wstring> labels(const std::vector<SettingOption>& options) {
 }
 
 int main() {
+    // Saving reads the button back: what it shows in either language has to give the same answer.
+    for (const auto shown : {std::wstring_view(switchChoices[1]), uiEnglish(switchChoices[1])})
+        require(switchChosen(shown), "a switch that is on is read back as on");
+    for (const auto shown : {std::wstring_view(switchChoices[0]), uiEnglish(switchChoices[0])})
+        require(!switchChosen(shown), "a switch that is off is read back as off");
+    require(uiEnglish(switchChoices[0]) != uiEnglish(switchChoices[1]), "on and off differ in English");
     int selected = -1;
     auto options = fontOptions(L"Yu Gothic UI", recommended(), true, selected);
     require(labels(options) == std::vector<std::wstring>{L"Segoe UI", L"Yu Gothic UI", L"Meiryo UI",

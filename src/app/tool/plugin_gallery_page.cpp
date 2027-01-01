@@ -160,8 +160,10 @@ PluginInstalledMap App::installedPlugins() const {
 }
 std::wstring App::pluginSizeLine(const std::wstring& id) const {
     const auto found=pluginPage.gallery.sizes.find(id);
-    if(found==pluginPage.gallery.sizes.end())return L"容量 確認中";
-    return L"容量 "+pluginSizeLabel(found->second.bytes)+(found->second.more?L" 以上":L"");
+    if(found==pluginPage.gallery.sizes.end())return uiText(L"容量 確認中");
+    const auto size=pluginSizeLabel(found->second.bytes);
+    if(cfg.englishInterface)return (found->second.more?L"Size: at least ":L"Size: ")+size;
+    return L"容量 "+size+(found->second.more?L" 以上":L"");
 }
 void App::showPluginSizes() {
     if(!pluginSettingsOpen()||!settingsBody.window)return;

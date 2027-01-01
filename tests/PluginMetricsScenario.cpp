@@ -55,6 +55,8 @@ void checkCounting() {
     usage.timeouts = 1;
     require(describePluginUsage(usage) == L"CPU 12.3%（1 コア比） · メモリ 5.5 MB · 稼働 2 分\n"
         L"応答 1.5 / P95 20.0 ms · 通信 42 · 起動 2 · 時間切れ 1 · エラー 0", "the figures");
+    require(describePluginUsage(usage, true) == L"CPU 12.3% (of one core) · Memory 5.5 MB · Up 2 min\n"
+        L"Response 1.5 / P95 20.0 ms · Messages 42 · Starts 2 · Timeouts 1 · Errors 0", "the figures in English");
     usage.p95Microseconds = 0;
     require(describePluginUsage(usage).find(L"応答 未計測") != std::wstring::npos, "nothing asked yet");
     usage.busy = true;

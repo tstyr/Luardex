@@ -1,6 +1,7 @@
 // What the plugin page says about the list of published plugins, in what order, and which fetch may run; and the
 // stand-in that the screens are checked with. No window, no thread, nothing from the network.
 #include "plugins/plugin_gallery.h"
+#include "plugins/plugin_reason.h"
 #include "plugins/plugin_gallery_source.h"
 #include "plugins/plugin_view.h"
 #include "update/signature.h"
@@ -198,6 +199,22 @@ void paging() {
         L"なし（オフで渡していない: テーマの変更、再生中のメディア）");
     CHECK(pluginPermissionSummary({L"events:theme"},{L"events:media"})==L"テーマの変更");
     CHECK(pluginPermissionSummary({},{L"events:media"})==L"なし");
+    // The English interface: no Japanese in any of it.
+    CHECK(pluginPermissionSummary({},{},true)==L"None");
+    CHECK(pluginPermissionSummary({L"events:theme",L"events:media"},{L"events:media"},true)==
+        L"Theme changes (turned off: Playing media)");
+    const auto plain=[](const std::wstring& text){
+        return !text.empty()&&std::all_of(text.begin(),text.end(),[](wchar_t each){return each<0x3000;});
+    };
+    for(const auto& kind:pluginEventKinds())CHECK(plain(describePluginPermission(kind.permission,true).name));
+    CHECK(plain(describePluginPermission(L"launcher:query",true).detail));
+    PluginManifest needy;
+    needy.minHostVersion=L"99.0.0";
+    CHECK(describePluginReason(pluginUnmetRequirement(needy),true).starts_with(L"Needs Luardex 99.0.0 or later (this is "));
+    CHECK(plain(describePluginReason(pluginUnmetRequirement(needy),true)));
+    needy.minHostVersion.clear();
+    needy.needs={L"alpha",L"beta"};
+    CHECK(describePluginReason(pluginUnmetRequirement(needy),true)==L"Needs features this Luardex does not have: alpha, beta");
 }
 
 // A list can arrive while the user is in the search box, or has left words in it.

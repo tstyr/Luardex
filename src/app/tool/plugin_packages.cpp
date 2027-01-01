@@ -63,7 +63,7 @@ int App::askPlugin(HWND owner,const std::wstring& text,UINT flags) {
     return answer;
 }
 std::wstring App::packageNote() const {
-    return pluginPage.packageWorkNote.empty()?idleNote:pluginPage.packageWorkNote;
+    return uiText(pluginPage.packageWorkNote.empty()?std::wstring_view(idleNote):pluginPage.packageWorkNote);
 }
 // In place: rebuilding the page would drop what is being typed on it.
 void App::notePackageWork(std::wstring note) {

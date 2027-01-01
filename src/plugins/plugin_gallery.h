@@ -28,7 +28,7 @@ std::wstring pluginSizeLabel(unsigned long long bytes);
 // The names of what is handed to a plugin, on one line.
 // Those in stopped are named apart, as what the user turned off and is not handed over.
 std::wstring pluginPermissionSummary(const std::vector<std::wstring>& permissions,
-    const std::vector<std::wstring>& stopped={});
+    const std::vector<std::wstring>& stopped={},bool english=false);
 
 // An installed plugin, or one that is turned on although its files are gone (version empty).
 struct PluginInstalled {
@@ -44,6 +44,7 @@ struct PluginGalleryRow {
     const RegistryVersion* version{}; // The one to get, also while the plugin being on keeps it from being got.
     PluginGalleryAction action{};
     std::wstring state;               // Empty for one that can simply be installed.
+    std::wstring reason;              // Why the newer version cannot be used, as part of state.
     bool installed{};
     bool gets() const { return version&&(action==PluginGalleryAction::install||action==PluginGalleryAction::update); }
 };
@@ -66,6 +67,8 @@ std::vector<std::pair<std::wstring,std::wstring>> pluginGalleryDetail(const Plug
 // A row of pluginGalleryRow for a list that can name plugins without a package: there is nothing to get then, and the
 // row says so.
 PluginGalleryRow pluginStoreRow(PluginGalleryRow row);
+// What the page of the installed plugins says in English about such a row of a plugin that is installed.
+std::wstring pluginUpdateEnglish(const PluginGalleryRow& row,const PluginInstalled& installed);
 // The button of a card. installed and fetching cannot be pressed; none: there is no such button.
 enum class PluginStoreButton { none, get, update, installed, fetching };
 struct PluginStoreCard {

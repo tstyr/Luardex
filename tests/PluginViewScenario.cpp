@@ -1004,6 +1004,8 @@ void checkPluginGone() {
     status.state = PluginState::failed;
     status.phase = pluginStoppedPhase;
     require(describePluginRow(true, true, L"", &status, false).line == L"停止中（再起動で再開します）", "stopped by the user");
+    require(describePluginRow(true, true, L"", &status, false, true).line == L"Stopped (Restart starts it again)" &&
+        describePluginRow(false, true, L"", nullptr, false, true).line == L"Off", "the state in English");
 }
 
 // A placed widget whose declaration cannot be read for a while, such as with its folder away: what it is asked

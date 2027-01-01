@@ -1,13 +1,14 @@
 #include "plugins/plugin_gallery.h"
+#include "plugins/plugin_reason.h"
 #include <algorithm>
 #include <cwchar>
 
 namespace dx {
 namespace {
-std::wstring joined(const std::vector<std::wstring>& values) {
+std::wstring joined(const std::vector<std::wstring>& values,const wchar_t* between=L"、") {
     std::wstring text;
     for(const auto& value:values){
-        if(!text.empty())text+=L"、";
+        if(!text.empty())text+=between;
         text+=value;
     }
     return text;
@@ -107,11 +108,16 @@ std::wstring pluginSizeLabel(unsigned long long bytes) {
 }
 
 std::wstring pluginPermissionSummary(const std::vector<std::wstring>& permissions,
-    const std::vector<std::wstring>& stopped) {
+    const std::vector<std::wstring>& stopped,bool english) {
     std::vector<std::wstring> given,held;
     for(const auto& permission:permissions)
         (std::find(stopped.begin(),stopped.end(),permission)==stopped.end()?given:held).push_back(
-            describePluginPermission(permission).name);
+            describePluginPermission(permission,english).name);
+    if(english){
+        auto told=given.empty()?std::wstring(L"None"):joined(given,L", ");
+        if(!held.empty())told+=L" (turned off: "+joined(held,L", ")+L")";
+        return told;
+    }
     auto line=given.empty()?std::wstring(L"なし"):joined(given);
     if(!held.empty())line+=L"（オフで渡していない: "+joined(held)+L"）";
     return line;
@@ -124,6 +130,7 @@ PluginGalleryRow pluginGalleryRow(const RegistryPlugin& plugin,const PluginInsta
     row.plugin=&plugin;
     row.version=status.version;
     row.installed=installed!=nullptr;
+    row.reason=status.reason;
     // Only the id says that the installed one and the listed one belong together. A package of the same id can
     // come from elsewhere, so each line says which is which.
     const auto unusable=status.reason.empty()?std::wstring{}:L"公開の一覧の新しい版は使えません: "+status.reason;
@@ -205,6 +212,14 @@ std::vector<std::pair<std::wstring,std::wstring>> pluginGalleryDetail(const Plug
     // The list carries no preview: it is part of the package.
     lines.push_back({L"見本",L"一覧にはありません。見本を用意しているプラグインは、導入後に「プラグイン設定」で見られます。"});
     return lines;
+}
+
+std::wstring pluginUpdateEnglish(const PluginGalleryRow& row,const PluginInstalled& installed) {
+    if(row.action==PluginGalleryAction::appUpdate)
+        return L"The newer version in the catalog cannot be used."+(row.reason.empty()?L"":L" "+describePluginReasonEnglish(row.reason));
+    if(!row.version)return {};
+    return L"The catalog lists v"+row.version->version+L" under the same ID (installed: v"+installed.version+L")"+
+        (installed.on?L". Turn the plugin off to replace it.":L"");
 }
 
 PluginGalleryRow pluginStoreRow(PluginGalleryRow row) {
