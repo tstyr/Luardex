@@ -27,7 +27,7 @@ bool Crossfade::capture(HWND window, int radius) {
     RECT bounds{};
     if (!window || !IsWindowVisible(window) || !GetWindowRect(window, &bounds)) return false;
     const int w = width(bounds), h = height(bounds);
-    if (w <= 0 || h <= 0 || static_cast<unsigned long long>(w) * h > 8'000'000) return false;
+    if (w <= 0 || h <= 0 || static_cast<unsigned long long>(w) * h > surfacePixelLimit) return false;
 
     // Keep the previous DIB itself until blending finishes. A second change during a fade
     // needs neither a full-frame heap copy nor a read back from the layered window.
