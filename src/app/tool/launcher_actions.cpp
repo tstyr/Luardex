@@ -268,6 +268,10 @@ bool App::runPaletteRow(const AppItem& item) {
         showPluginStore(); // The launcher goes at once, as for the settings. Where there is no store, they open instead.
         break;
     case PaletteCommandId::widgetArrange:startWidgetArrange();break; // It closes the launcher where it can begin.
+    case PaletteCommandId::widgetRaise:
+        closeTool();
+        toggleRaisedWidgets();
+        break;
     case PaletteCommandId::settings:showTool(Tool::settings);break;
     case PaletteCommandId::restoreTaskbar:
         closeTool();

@@ -52,6 +52,7 @@ void App::updateWidgets() {
     if(!widgets.update(screen.rcMonitor,dpi,items,shellFace(),widgetAccent(),widgetContrast()))log(L"Widget desktop attachment unavailable");
     widgetUi.stacksShown=members;
     syncStackCovers(members);
+    showRaisedPictures(items);
 }
 
 void App::init() {
@@ -100,6 +101,7 @@ void App::init() {
     if(!RegisterHotKey(bar,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_SPACE))log(L"Launcher hotkey unavailable; use bar");
     if(!RegisterHotKey(bar,4,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,'L'))
         log(L"Settings hotkey unavailable; use --open settings");
+    syncWidgetKey();
     WTSRegisterSessionNotification(bar,NOTIFY_FOR_THIS_SESSION);
     displayNotice=RegisterPowerSettingNotification(bar,&GUID_SESSION_DISPLAY_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE);
     // The battery saver and the energy saver, for the widgets of plugins. Each notification tells its state at once.
@@ -146,6 +148,7 @@ void App::init() {
 }
 
 void App::settingsChanged() {
+    syncWidgetKey();
     // What is saved for the displays of now follows every change, so that the next start finds it whole.
     if(keepsTopology())saveTopologySnapshot(cfg.topologyProfiles,captureTopology(cfg,topologyNow));
     // Settings of a newer version stay as they are; the page "一般" says so.
@@ -181,6 +184,7 @@ void App::shutdown() {
     if(energyNotice)UnregisterPowerSettingNotification(energyNotice);
     WTSUnRegisterSessionNotification(bar);
     UnregisterHotKey(bar,1);UnregisterHotKey(bar,2);UnregisterHotKey(bar,3);UnregisterHotKey(bar,4);
+    syncWidgetKey();
     // Destroying these waits without a limit, for the history write and for the graphics driver, so that is left
     // until the taskbar is back.
     auto retiring=std::move(services);

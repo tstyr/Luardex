@@ -78,6 +78,8 @@ void App::replaceDeskWidgets(HWND window) {
 
 void App::closeDeskWidgets() {
     closeWidgetField();
+    dropRaisedPictures();
+    if(widgetUi.backdrop)DestroyWindow(std::exchange(widgetUi.backdrop,nullptr));
     if(widgetUi.toolbar)DestroyWindow(std::exchange(widgetUi.toolbar,nullptr));
     closeWidgetArrangeParts();
     for(const auto* held:{&widgetUi.deskWidgets,&widgetUi.deskBehind})for(const auto& widget:*held)if(widget->window)DestroyWindow(widget->window);
@@ -101,6 +103,7 @@ void App::syncDeskWidgets() {
     const bool off=arrangingOff(),none=off||!plugins;
     if(none||full||widgetUi.toolbar)closeWidgetField();
     if(widgetUi.toolbar&&(off||full)){ finishWidgetArrange(false); return; } // That comes back here.
+    if(widgetUi.backdrop&&(off||full)){ lowerWidgets(); return; } // So does this.
     std::vector<std::unique_ptr<DeskWidget>> next,behind;
     std::pair<std::wstring,std::wstring> selected;
     if(const auto* widget=widgetUi.toolbar?selectedWidget():nullptr)selected={widget->plugin,widget->widget};
@@ -255,7 +258,7 @@ bool App::markDeskWidget(DeskWidget& widget) {
     RECT area{};
     const CoverWindow* cover=widget.window&&GetWindowRect(widget.window,&area)?
         widgetCover(area,deskScale(widget.dpi),tracker.covers(),widget.seenUnder):nullptr;
-    const bool hidden=widgetHidden(cfg.widgetPause||layoutProfile(activeLayout).suspendHeavyPlugins,full,widgetUi.toolbar!=nullptr,widgetUi.field.widget==&widget,
+    const bool hidden=widgetHidden(cfg.widgetPause||layoutProfile(activeLayout).suspendHeavyPlugins,full,widgetUi.toolbar||widgetUi.backdrop,widgetUi.field.widget==&widget,
         cover!=nullptr);
     const HWND behind=hidden&&!full?cover->window:nullptr;
     const auto mark=markWidget(widget,hidden,behind);
@@ -333,10 +336,10 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
         widget.layout={};
     }
     GetWindowRect(widget.window,&before);
-    if(!standIn)SetLayeredWindowAttributes(widget.window,0,static_cast<BYTE>(std::clamp(cfg.widgetOpacity,35,100)*255/100),LWA_ALPHA);
+    if(!standIn)SetLayeredWindowAttributes(widget.window,0,static_cast<BYTE>(widgetUi.backdrop?255:std::clamp(cfg.widgetOpacity,35,100)*255/100),LWA_ALPHA); // Over windows their text would show through.
     // Below every other window the owner has; applications are above the owner itself. Above them all while
-    // being arranged.
-    SetWindowPos(widget.window,widgetUi.toolbar?HWND_TOPMOST:HWND_BOTTOM,box.left,box.top,static_cast<int>(width(box)),
+    // being arranged or looked at for a while.
+    SetWindowPos(widget.window,widgetUi.toolbar||widgetUi.backdrop?HWND_TOPMOST:HWND_BOTTOM,box.left,box.top,static_cast<int>(width(box)),
         static_cast<int>(height(box)),SWP_NOACTIVATE);
     // The arranging bar stays above, so that a widget put over it does not take its buttons.
     if(widgetUi.toolbar)SetWindowPos(widgetUi.toolbar,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);

@@ -19,6 +19,7 @@ constexpr std::pair<int,const wchar_t*> arrangeButtons[]{{arrangeUndo,L"元に�
 }
 
 void App::startWidgetArrange() {
+    lowerWidgets();
     if(widgetUi.toolbar||full||arrangingOff())return;
     static bool classReady=false;
     if(!classReady){

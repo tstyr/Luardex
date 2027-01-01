@@ -172,6 +172,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(legacy.dockIndicator, "previous settings should show the Dock indicator");
     require(legacy.widgetSaver, "previous settings should save battery on the widgets of plugins");
     require(legacy.widgetPause, "previous settings should leave hidden widgets undrawn");
+    require(legacy.widgetKey, "previous settings should have the key for the widgets");
     require(legacy.plugins.empty(), "previous settings must not run any plugin");
     require(legacy.pluginStops.empty(), "previous settings stop nothing that a plugin declares");
     require(!legacy.debugMenu, "previous settings must keep the debug menu locked");
@@ -212,6 +213,7 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.dockIndicator = false;
     legacy.widgetSaver = false;
     legacy.widgetPause = false;
+    legacy.widgetKey = false;
     legacy.city = L"テスト";
     require(legacy.exportTo(exported), "could not export settings");
 
@@ -241,6 +243,7 @@ void checkConfig(const dx::fs::path& directory) {
         oddAmbient.ignored == std::vector<std::wstring>{L"ambientMedia"}, "a value of another kind leaves the album art setting at its default");
     require(!roundTrip.widgetSaver, "saving battery on widgets changed during export and import");
     require(!roundTrip.widgetPause, "pausing hidden widgets changed during export and import");
+    require(!roundTrip.widgetKey, "the key for the widgets changed during export and import");
     require(roundTrip.pluginStops == legacy.pluginStops, "stopped permissions changed during export and import");
     writeFixture(fixture, R"({"launcherDensity":9,"launcherOrder":-4,"launcherPosition":7,"launcherStyle":5})");
     dx::Config wild;

@@ -479,6 +479,13 @@ private:
     void syncBuiltInStandIns(std::vector<std::unique_ptr<DeskWidget>>& next,HWND owner);
     void paintBuiltInStandIn(DeskWidget& widget);
     bool arrangingOff() const;             // Where nothing may be arranged.
+    bool anyWidgetPlaced() const;
+    void toggleRaisedWidgets();            // In front of the other windows, or back behind them.
+    void lowerWidgets();
+    void dropRaisedPictures();
+    void showRaisedPictures(const WidgetItems& items);
+    void syncWidgetKey();
+    static LRESULT CALLBACK widgetBackdropProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     void startWidgetArrange();
     void finishWidgetArrange(bool keep);
     void resetWidgetPlaces();

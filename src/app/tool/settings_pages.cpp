@@ -307,6 +307,10 @@ void App::SettingsPageBuilder::widgets() {
         command(L"画面上の位置",L"配置を編集",pluginWidgetArrange);
         footnote(L"ウィジェットを追加し、ドラッグや矢印キーで好きな場所に置きます。下の「位置」を選ぶと、四隅に戻ります。");
     }
+    card();
+    toggle(L"キーで手前に出す",widgetKeySetting,app.cfg.widgetKey,
+        app.cfg.widgetKey&&!app.widgetUi.keyHeld&&!app.safe?L"ほかのアプリが Ctrl + Alt + W を使っているため、いまはキーで出せません。":
+        L"Ctrl + Alt + W で、ほかのウィンドウの手前に出します。もう一度押すか Esc で戻ります。");
     if(app.cfg.widgets.size()>builtInWidgetCount)
         footnote(L"同じウィジェットを複数置いているときは、下の設定はそれぞれ最初の 1 つに使います。ほかは「配置を編集」で変えます。");
     widgetLook(L"日付・時計",0,app.cfg.widget(BuiltInWidget::clock));
@@ -374,6 +378,7 @@ void App::SettingsPageBuilder::shortcuts() {
     group(L"キーボード操作");
     value(L"アプリ検索",L"Ctrl + Alt + Space");
     text(L"アプリ一覧",L"矢印で移動、Enter で開く、Ctrl + F で検索、Esc で戻る・閉じる");
+    if(app.cfg.widgetKey)value(L"ウィジェットを手前に出す",L"Ctrl + Alt + W");
     value(L"タスクバー復旧",L"Ctrl + Alt + Shift + F12");
     value(L"タスクバーを隠す",L"Ctrl + Alt + Shift + F11");
 }

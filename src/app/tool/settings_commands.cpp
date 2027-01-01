@@ -638,6 +638,11 @@ bool App::handleWidgetsSettings(int id,SettingsChange& change) {
     switch(id){
     case widgetSaverSetting:cfg.widgetSaver=!cfg.widgetSaver;change.changed=true;break;
     case widgetPauseSetting:cfg.widgetPause=!cfg.widgetPause;change.changed=true;break;
+    case widgetKeySetting:
+        cfg.widgetKey=!cfg.widgetKey;
+        syncWidgetKey(); // Before the page says whether it could be had.
+        change.changed=true;
+        break;
     case 32:showWidgets(cfg.widgets,BuiltInWidget::clock,!cfg.shows(BuiltInWidget::clock));change.changed=true;break;
     case 33:showWidgets(cfg.widgets,BuiltInWidget::stats,!cfg.shows(BuiltInWidget::stats));change.changed=true;break;
     case 34:showWidgets(cfg.widgets,BuiltInWidget::weather,!cfg.shows(BuiltInWidget::weather));change.changed=true;break;

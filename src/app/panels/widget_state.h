@@ -11,6 +11,8 @@
 #include <vector>
 
 namespace dx {
+// A picture of a built-in widget, in front of the other windows for a while. app/panels/widget_raise.cpp.
+struct RaisedPicture { std::wstring id; HWND window{}; };
 // The windows are closed by App, the last of them in App::closeDeskWidgets(), and not by this.
 struct WidgetUi {
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
@@ -38,5 +40,10 @@ struct WidgetUi {
     std::vector<std::unique_ptr<DeskFonts>> deskFonts;
     WidgetDisplayChange displayChange;         // Set while a new placement for other displays is on its way.
     WidgetField field;
+    HWND backdrop{};                           // Set while the widgets are in front of the other windows.
+    HWND beforeRaise{};                        // The window that had the keyboard until then.
+    ULONGLONG raisedAt{};
+    std::vector<RaisedPicture> raised;
+    bool keyAsked{},keyHeld{};                 // The key for it: wanted, and got from Windows.
 };
 } // namespace dx
