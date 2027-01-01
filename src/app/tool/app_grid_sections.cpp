@@ -28,8 +28,8 @@ void App::collectGridMatches(const std::wstring& query) {
     const bool needFrequent=launcherUi.gridOrder==launcher::Order::frequent;
     const bool needUsage=needRecent||needFrequent||(sectioned&&!launcherScreen()&&(cfg.launcherRecent||cfg.launcherFrequent));
     if(needUsage&&!launcherUi.usesRead&&!safe){
-        launcherUi.uses=loadLauncherUsage(dataPath());
-        launcherUi.usesRead=true;
+        launcherUi.uses=loadLauncherUsage(dataPath(),&launcherUi.usesFile);
+        launcherUi.usesRead=launcherUi.usesFile!=LauncherUsageFile::unread; // Else it is tried again.
     }
     const auto recents=needRecent?recentTargets():std::vector<std::wstring>{};
     const auto frequents=needFrequent?frequentTargets(launcherUi.uses,1):std::vector<std::wstring>{};
@@ -243,9 +243,17 @@ void App::toggleGridSection(int kind) {
 void App::forgetLauncherUses() {
     launcherUi.uses.clear();
     recentApps.clear();
+    // A file that cannot be removed now must not bring back what was cleared: the next record goes over it.
+    launcherUi.usesRead=true;
+    launcherUi.usesFile=LauncherUsageFile::read;
     if(safe||dataPath().empty())return;
     std::error_code error;
-    fs::remove(dataPath()/launcherUsageFile,error);
+    auto kept=dataPath()/launcherUsageFile;
+    fs::remove(kept,error);
+    kept+=L".bak"; // Of a damaged one, which may still name apps.
+    std::error_code backup;
+    fs::remove(kept,backup);
+    if(!error)error=backup;
     if(error)log(L"Could not remove the record of opened apps.");
 }
 }
