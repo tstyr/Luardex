@@ -243,6 +243,12 @@ void App::SettingsPageBuilder::appearance() {
     add(Kind::named,std::move(pack));
     footnote(L"色、フォント、形、トップバーの並びを .luardex-theme ファイルにします。壁紙、ピン留め、地域などの個人の設定は入りません。"
         L"読み込む前に、変更する内容を確認できます。");
+    group(L"デスクを共有");
+    std::vector<HWND> desk{label(L"外観とウィジェットの配置"),action(L"書き出し",deskExportSetting),action(L"読み込み",deskImportSetting)};
+    if(app.deskUndo)desk.push_back(action(L"元に戻す",deskUndoSetting));
+    add(Kind::named,std::move(desk));
+    footnote(L"上の外観に、表示しているウィジェットの種類と場所を加えて .luardex-desk ファイルにします。メモの内容などのウィジェットの設定、"
+        L"壁紙、ピン留めは入りません。読み込んでも、プラグインの導入や有効化はしません。");
 }
 
 void App::SettingsPageBuilder::bar() {

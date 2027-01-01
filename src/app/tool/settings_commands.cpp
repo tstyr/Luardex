@@ -10,7 +10,16 @@ constexpr int recolorFade=220;
 // The summary of a theme pack names the accents as the appearance page does.
 static_assert(std::equal(accentChoices.begin(),accentChoices.end(),themeTintNames.begin(),themeTintNames.end(),
     [](const wchar_t* shown,std::wstring_view named){return std::wstring_view(shown)==named;}));
-constexpr wchar_t themeExtension[]=L".luardex-theme";
+constexpr wchar_t themeExtension[]=L".luardex-theme",deskExtension[]=L".luardex-desk";
+// One byte more than a pack may have: a larger file is known as such without being read.
+bool readPackFile(const std::wstring& path,std::string& bytes) {
+    bytes.assign(themePackMostBytes+1,'\0');
+    std::ifstream file(fs::path(path),std::ios::binary);
+    if(file)file.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+    if(!file.is_open()||file.bad()||!file.gcount())return false;
+    bytes.resize(static_cast<size_t>(file.gcount()));
+    return true;
+}
 
 // A pair is offered only while both of its faces are installed; the others are drawn with Segoe UI if missing.
 std::vector<std::wstring> recommendedFaces() {
@@ -282,6 +291,7 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         // The debug menu is a developer's state, not a feature or the look: neither a reset nor a file changes it.
         next.debugMenu=cfg.debugMenu;
         change.effects=configEffects(cfg,next);cfg=std::move(next);change.changed=true;
+        deskUndo.reset();
         themeUndo.reset(); // What a pack changed is no longer what there is to go back to.
         syncTrayApps();
         if(write){
@@ -362,6 +372,9 @@ bool App::handleAppearanceSettings(int id,SettingsChange& change) {
     case themeExportSetting:exportTheme();break;
     case themeImportSetting:importTheme(change);break;
     case themeUndoSetting:undoTheme(change);break;
+    case deskExportSetting:exportDesk();return true;
+    case deskImportSetting:importDesk(change);break;
+    case deskUndoSetting:undoDesk(change);break;
     default:return false;
     }
     return true;
@@ -389,12 +402,8 @@ void App::importTheme(SettingsChange& change) {
     const auto path=selectFile(tool,L"Luardex テーマ (*.luardex-theme;*.json)\0*.luardex-theme;*.json\0");
     if(path.empty())return;
     const auto refuse=[&](const wchar_t* why){MessageBoxW(tool,why,L"テーマパック",MB_OK|MB_ICONWARNING);};
-    // One byte more than a pack may have: a larger file is known as such without being read.
-    std::string bytes(themePackMostBytes+1,'\0');
-    std::ifstream file(fs::path(path),std::ios::binary);
-    if(file)file.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
-    if(!file.is_open()||file.bad()||!file.gcount()){refuse(L"テーマのファイルを読み込めませんでした。");return;}
-    bytes.resize(static_cast<size_t>(file.gcount()));
+    std::string bytes;
+    if(!readPackFile(path,bytes)){refuse(L"テーマのファイルを読み込めませんでした。");return;}
     ThemePackError why{};
     const auto pack=parseThemePack(bytes,&why);
     if(!pack){
@@ -410,6 +419,55 @@ void App::importTheme(SettingsChange& change) {
     const auto before=cfg;
     // One step back, to the settings as they are now: also when another pack was applied before this one.
     themeUndo=applyThemePack(cfg,*pack);
+    deskUndo.reset();
+    themeChanged(before,change);
+}
+
+// As the same three for a theme.
+void App::exportDesk() {
+    auto path=selectFile(tool,L"Luardex デスク (*.luardex-desk)\0*.luardex-desk\0",true,deskExtension+1);
+    if(path.empty()||exiting)return;
+    if(!equal(fs::path(path).extension().wstring(),deskExtension)){
+        path+=deskExtension;
+        if(GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES&&MessageBoxW(tool,(filename(path)+
+            L" は既にあります。置き換えますか？").c_str(),L"デスク",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK)return;
+    }
+    auto pack=exportDeskPack(cfg,{fs::path(path).stem().wstring(),{},{}});
+    pack.look.light=lightTheme();
+    if(!atomicWrite(path,serializeDeskPack(pack),false))
+        MessageBoxW(tool,L"デスクを書き出せませんでした。",L"デスク",MB_OK|MB_ICONWARNING);
+}
+
+void App::importDesk(SettingsChange& change) {
+    const auto path=selectFile(tool,L"Luardex デスク (*.luardex-desk)\0*.luardex-desk\0");
+    if(path.empty())return;
+    const auto refuse=[&](const wchar_t* why){MessageBoxW(tool,why,L"デスク",MB_OK|MB_ICONWARNING);};
+    std::string bytes;
+    if(!readPackFile(path,bytes)){refuse(L"デスクのファイルを読み込めませんでした。");return;}
+    ThemePackError why{};
+    const auto pack=parseDeskPack(bytes,&why);
+    if(!pack){
+        refuse(why==ThemePackError::tooLarge?L"ファイルが大きすぎます。デスクは 64 KiB までです。":
+            why==ThemePackError::version?L"Luardex のデスクではないか、この版では読めない形式です。":
+            why==ThemePackError::text?L"名前や説明に、表示できない文字か長すぎる文字列があります。このデスクは読み込みません。":
+            L"デスクのファイルが壊れているか、形式が正しくありません。");
+        return;
+    }
+    const auto question=describeDeskPack(*pack,cfg)+L"\nこのデスクを適用しますか？ 適用したあとは「元に戻す」で戻せます。";
+    if(MessageBoxW(tool,question.c_str(),L"デスクを読み込む",MB_OKCANCEL|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDOK||exiting)return;
+    lowerWidgets();
+    const auto before=cfg;
+    deskUndo=applyDeskPack(cfg,*pack);
+    themeUndo.reset();
+    themeChanged(before,change);
+}
+
+void App::undoDesk(SettingsChange& change) {
+    if(!deskUndo)return;
+    lowerWidgets();
+    const auto before=cfg;
+    revertDeskPack(cfg,*deskUndo);
+    deskUndo.reset();
     themeChanged(before,change);
 }
 

@@ -1,4 +1,5 @@
 #include "services/theme_pack.h"
+#include "services/desk_pack.h"
 #include "services/config.h"
 
 #include <algorithm>
@@ -294,7 +295,7 @@ void quote(std::string& out, std::wstring_view text) {
 constexpr std::array<std::wstring_view, widgetLookKinds> lookNames{L"ダーク", L"ライト", L"アクセント", L"透過"};
 }
 
-std::optional<ThemePack> parseThemePack(std::string_view json, ThemePackError* why) {
+static std::optional<ThemePack> readThemePack(std::string_view json, ThemePackError* why, Json& root) {
     const auto refuse = [&](ThemePackError error) {
         if (why) *why = error;
         return std::nullopt;
@@ -302,7 +303,6 @@ std::optional<ThemePack> parseThemePack(std::string_view json, ThemePackError* w
     if (why) *why = ThemePackError::none;
     if (json.size() > themePackMostBytes) return refuse(ThemePackError::tooLarge);
     if (json.starts_with("\xEF\xBB\xBF")) json.remove_prefix(3);
-    Json root;
     if (!Reader(json).document(root) || root.kind != Json::Kind::object) return refuse(ThemePackError::malformed);
     const auto version = root.find(U"themePackVersion", Json::Kind::number);
     if (!version || version->number != themePackVersion) return refuse(ThemePackError::version);
@@ -353,6 +353,10 @@ std::optional<ThemePack> parseThemePack(std::string_view json, ThemePackError* w
     }
     if (!texts) return refuse(ThemePackError::text);
     return pack;
+}
+std::optional<ThemePack> parseThemePack(std::string_view json, ThemePackError* why) {
+    Json root;
+    return readThemePack(json, why, root);
 }
 
 std::string serializeThemePack(const ThemePack& pack) {
@@ -571,5 +575,255 @@ std::wstring describeThemePack(const ThemePack& given) {
     }
     if (lines.empty()) return text + L"\nこの版で使える外観の設定は入っていません。";
     return text + L"\n変更する設定\n" + lines + L"\n壁紙、ピン留め、地域などの個人の設定は変わりません。";
+}
+
+namespace {
+// As the ids of plugins and of their widgets are written; anything else names none.
+bool deskId(std::wstring_view id) {
+    return !id.empty() && id.size() <= deskIdMost && id.front() != L'.' && std::all_of(id.begin(), id.end(), [](wchar_t c) {
+        return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') || c == L'-' || c == L'_' || c == L'.';
+    });
+}
+constexpr Range deskPlace{-32000, 32000}, deskWidth{120, 480}, deskHeight{48, 480};
+constexpr int deskStackMost = static_cast<int>(builtInPlacementLimit + pluginPlacementLimit);
+
+// Of each kind no more than can be placed, each as the settings keep it.
+std::vector<DeskPackWidget> readDeskWidgets(const Json& list) {
+    std::vector<DeskPackWidget> result;
+    std::size_t builtIn = 0, plugins = 0;
+    for (const auto& item : list.values) {
+        const auto text = [&](std::u32string_view name) {
+            const auto value = item.find(name, Json::Kind::text);
+            return value && showable(value->text, lookMost) ? wide(value->text) : std::wstring{};
+        };
+        const auto number = [&](std::u32string_view name, int otherwise, Range range) {
+            const auto value = item.find(name, Json::Kind::number);
+            return value ? within(value->number, range) : otherwise;
+        };
+        DeskPackWidget widget;
+        if (const auto value = item.find(U"plugin", Json::Kind::text)) {
+            const auto part = item.find(U"widget", Json::Kind::text);
+            widget.plugin = wide(value->text);
+            widget.widget = part ? wide(part->text) : std::wstring{};
+            if (!deskId(widget.plugin) || !deskId(widget.widget) || plugins == pluginPlacementLimit) continue;
+            if (std::any_of(result.begin(), result.end(), [&](const DeskPackWidget& other) {
+                    return other.plugin == widget.plugin && other.widget == widget.widget; })) continue;
+            ++plugins;
+            widget.width = number(U"width", deskWidth.low, deskWidth);
+            widget.height = number(U"height", deskHeight.low, deskHeight);
+        } else {
+            const auto name = text(U"kind");
+            const auto kind = std::find(builtInWidgetNames.begin(), builtInWidgetNames.end(), name);
+            if (name.empty() || kind == builtInWidgetNames.end() || builtIn == builtInPlacementLimit) continue;
+            ++builtIn;
+            widget.kind = static_cast<BuiltInWidget>(kind - builtInWidgetNames.begin());
+            widget.size = text(U"size");
+            widget.opacity = number(U"opacity", 94, widgetRange);
+            const auto automatic = item.find(U"automatic", Json::Kind::flag);
+            widget.automatic = automatic && automatic->flag;
+            widget.corner = number(U"corner", 0, {0, 3});
+        }
+        widget.style = text(U"style");
+        widget.x = number(U"x", 0, deskPlace);
+        widget.y = number(U"y", 0, deskPlace);
+        widget.stack = number(U"stack", 0, {0, deskStackMost});
+        if (widget.stack) {
+            widget.stackOrder = number(U"stackOrder", 0, {0, widgetStackOrderMost});
+            const auto front = item.find(U"stackActive", Json::Kind::flag);
+            widget.stackActive = !front || front->flag;
+        }
+        result.push_back(std::move(widget));
+    }
+    return result;
+}
+}
+
+std::optional<DeskPack> parseDeskPack(std::string_view json, ThemePackError* why) {
+    Json root;
+    auto look = readThemePack(json, why, root);
+    if (!look) return std::nullopt;
+    const auto version = root.find(U"deskVersion", Json::Kind::number);
+    const auto desk = root.find(U"desk", Json::Kind::object);
+    if (!version || version->number != deskPackVersion || !desk) {
+        if (why) *why = ThemePackError::version;
+        return std::nullopt;
+    }
+    DeskPack pack{std::move(*look), {}};
+    if (const auto list = desk->find(U"widgets", Json::Kind::list)) pack.widgets = readDeskWidgets(*list);
+    return pack;
+}
+
+std::string serializeDeskPack(const DeskPack& pack) {
+    auto out = serializeThemePack(pack.look);
+    out.resize(out.rfind("\n}")); // The end of the whole object: its last member is the look.
+    out += ",\n  \"deskVersion\": " + std::to_string(deskPackVersion) + ",\n  \"desk\": {\n    \"widgets\": [";
+    bool first = true;
+    for (const auto& widget : pack.widgets) {
+        out += first ? "\n      {" : ",\n      {";
+        first = false;
+        bool begun = false;
+        const auto member = [&](const char* name) { out += std::string(begun ? ", \"" : "\"") + name + "\": "; begun = true; };
+        const auto text = [&](const char* name, std::wstring_view value) {
+            if (!value.empty() && showable(characters(value), deskIdMost)) { member(name); quote(out, value); }
+        };
+        const auto number = [&](const char* name, int value) { member(name); out += std::to_string(value); };
+        const auto flag = [&](const char* name, bool value) { member(name); out += value ? "true" : "false"; };
+        if (widget.kind) {
+            text("kind", builtInWidgetNames[static_cast<std::size_t>(*widget.kind)]);
+            text("size", widget.size);
+            number("opacity", widget.opacity);
+            flag("automatic", widget.automatic);
+            number("corner", widget.corner);
+        } else {
+            text("plugin", widget.plugin);
+            text("widget", widget.widget);
+            number("width", widget.width);
+            number("height", widget.height);
+        }
+        text("style", widget.style);
+        number("x", widget.x);
+        number("y", widget.y);
+        if (widget.stack) { number("stack", widget.stack); number("stackOrder", widget.stackOrder); flag("stackActive", widget.stackActive); }
+        out += "}";
+    }
+    out += first ? "]\n  }\n}\n" : "\n    ]\n  }\n}\n";
+    return out;
+}
+
+DeskPack exportDeskPack(const Config& cfg, const ThemePackInfo& info) {
+    DeskPack pack{exportThemePack(cfg, info), {}};
+    // The ids of stacks are this PC's; the file only numbers them.
+    std::vector<std::wstring> stacks;
+    const auto stand = [&](DeskPackWidget& widget, const auto& placed) {
+        widget.x = std::clamp(placed.x, deskPlace.low, deskPlace.high);
+        widget.y = std::clamp(placed.y, deskPlace.low, deskPlace.high);
+        widget.style = shown(placed.style, lookMost);
+        if (placed.stackId.empty()) return;
+        auto at = std::find(stacks.begin(), stacks.end(), placed.stackId);
+        if (at == stacks.end()) at = stacks.insert(stacks.end(), placed.stackId);
+        widget.stack = static_cast<int>(at - stacks.begin()) + 1;
+        widget.stackOrder = std::clamp(placed.stackOrder, 0, widgetStackOrderMost);
+        widget.stackActive = placed.stackActive;
+    };
+    for (const auto& placed : cfg.widgets) {
+        if (!placed.shown) continue;
+        DeskPackWidget widget;
+        widget.kind = placed.kind;
+        widget.size = shown(placed.size, lookMost);
+        widget.opacity = std::clamp(placed.opacity, widgetRange.low, widgetRange.high);
+        widget.automatic = placed.automatic;
+        widget.corner = std::clamp(placed.corner, 0, 3);
+        stand(widget, placed);
+        pack.widgets.push_back(std::move(widget));
+    }
+    for (const auto& placed : cfg.pluginWidgets) {
+        // One of a plugin that is off is not on the desktop.
+        if (!placed.visible || !deskId(placed.plugin) || !deskId(placed.widget) ||
+            std::find(cfg.plugins.begin(), cfg.plugins.end(), placed.plugin) == cfg.plugins.end()) continue;
+        DeskPackWidget widget;
+        widget.plugin = placed.plugin;
+        widget.widget = placed.widget;
+        widget.width = std::clamp(placed.width, deskWidth.low, deskWidth.high);
+        widget.height = std::clamp(placed.height, deskHeight.low, deskHeight.high);
+        stand(widget, placed);
+        pack.widgets.push_back(std::move(widget));
+    }
+    return pack;
+}
+
+std::vector<std::wstring> missingDeskPlugins(const DeskPack& pack, const Config& cfg) {
+    std::vector<std::wstring> missing;
+    for (const auto& widget : pack.widgets)
+        if (!widget.kind && std::find(cfg.plugins.begin(), cfg.plugins.end(), widget.plugin) == cfg.plugins.end() &&
+            std::find(missing.begin(), missing.end(), widget.plugin) == missing.end()) missing.push_back(widget.plugin);
+    return missing;
+}
+
+DeskPackUndo applyDeskPack(Config& cfg, const DeskPack& pack) {
+    DeskPackUndo undo{{}, cfg.widgets, cfg.pluginWidgets};
+    cfg.widgets.clear();
+    for (auto& placed : cfg.pluginWidgets) { placed.visible = false; clearStack(placed); }
+    const auto stand = [](auto& placed, const DeskPackWidget& widget) {
+        placed.monitor.clear(); // The displays of another PC are not known here.
+        placed.x = widget.x;
+        placed.y = widget.y;
+        if (!widget.style.empty()) placed.style = widget.style;
+        if (!widget.stack) return;
+        placed.stackId = L"desk-" + std::to_wstring(widget.stack);
+        placed.stackOrder = widget.stackOrder;
+        placed.stackActive = widget.stackActive;
+    };
+    for (const auto& widget : pack.widgets) {
+        if (widget.kind) {
+            WidgetPlacement placed;
+            placed.id = newWidgetId(cfg.widgets, *widget.kind);
+            placed.kind = *widget.kind;
+            placed.shown = true;
+            if (!widget.size.empty()) placed.size = widget.size;
+            placed.opacity = widget.opacity;
+            placed.automatic = widget.automatic;
+            placed.corner = widget.corner;
+            stand(placed, widget);
+            cfg.widgets.push_back(std::move(placed));
+            continue;
+        }
+        if (std::find(cfg.plugins.begin(), cfg.plugins.end(), widget.plugin) == cfg.plugins.end()) continue;
+        auto placed = std::find_if(cfg.pluginWidgets.begin(), cfg.pluginWidgets.end(),
+            [&](const auto& each) { return each.plugin == widget.plugin && each.widget == widget.widget; });
+        if (placed == cfg.pluginWidgets.end()) {
+            if (cfg.pluginWidgets.size() >= pluginPlacementLimit) continue;
+            PluginWidgetPlacement added;
+            added.plugin = widget.plugin;
+            added.widget = widget.widget;
+            placed = cfg.pluginWidgets.insert(cfg.pluginWidgets.end(), std::move(added));
+        }
+        placed->width = widget.width;
+        placed->height = widget.height;
+        placed->visible = true;
+        stand(*placed, widget);
+    }
+    for (std::size_t kind = 0; kind < builtInWidgetCount; ++kind) firstWidget(cfg.widgets, static_cast<BuiltInWidget>(kind));
+    // A stack that lost its others, whose plugins are not here, is none.
+    const auto members = [&](const std::wstring& id) {
+        const auto same = [&](const auto& each) { return each.stackId == id; };
+        return std::count_if(cfg.widgets.begin(), cfg.widgets.end(), same) +
+            std::count_if(cfg.pluginWidgets.begin(), cfg.pluginWidgets.end(), same);
+    };
+    for (auto& each : cfg.widgets) if (!each.stackId.empty() && members(each.stackId) < 2) clearStack(each);
+    for (auto& each : cfg.pluginWidgets) if (!each.stackId.empty() && members(each.stackId) < 2) clearStack(each);
+    undo.look = applyThemePack(cfg, [&] { // The widgets have looks of their own here.
+        auto look = pack.look;
+        look.widgetLook.reset();
+        return look;
+    }());
+    return undo;
+}
+
+void revertDeskPack(Config& cfg, const DeskPackUndo& undo) {
+    revertThemePack(cfg, undo.look);
+    auto placed = undo.pluginWidgets;
+    for (auto& each : placed)
+        for (const auto& now : cfg.pluginWidgets)
+            if (now.plugin == each.plugin && now.widget == each.widget) each.settings = now.settings;
+    cfg.pluginWidgets = std::move(placed);
+    cfg.widgets = undo.widgets;
+}
+
+std::wstring describeDeskPack(const DeskPack& pack, const Config& cfg) {
+    auto text = describeThemePack(pack.look);
+    const auto builtIn = std::count_if(pack.widgets.begin(), pack.widgets.end(), [](const auto& each) { return each.kind.has_value(); });
+    const auto missing = missingDeskPlugins(pack, cfg);
+    std::wstring others;
+    for (const auto& widget : pack.widgets)
+        if (!widget.kind && std::find(missing.begin(), missing.end(), widget.plugin) == missing.end())
+            others += (others.empty() ? L"" : L"、") + widget.plugin;
+    text += L"\n\nウィジェットの配置を入れ替えます\n・標準のウィジェット: " + std::to_wstring(builtIn) + L" 個\n";
+    if (!others.empty()) text += L"・プラグインのウィジェット: " + others + L"\n";
+    if (!missing.empty()) {
+        text += L"・使っていないため置かないプラグイン: ";
+        for (std::size_t i = 0; i < missing.size(); ++i) text += (i ? L"、" : L"") + missing[i];
+        text += L"\n";
+    }
+    return text;
 }
 }
