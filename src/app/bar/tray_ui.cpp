@@ -132,21 +132,22 @@ bool trayFlyout(HWND window) {
     return equal(file,L"ShellExperienceHost.exe")||equal(file,L"ShellHost.exe")||
         equal(file,L"StartMenuExperienceHost.exe")||equal(file,L"SearchHost.exe");
 }
+}
 // Whether the standard taskbar is still being used. The taskbar keeping the focus does not count, or a
 // click on its empty space would keep it for good.
-bool taskbarInUse() {
+bool taskbarInUse(bool visibleOnly) {
     POINT cursor{};
     if(!GetCursorPos(&cursor))return true;
     for(const auto name:{L"Shell_TrayWnd",L"Shell_SecondaryTrayWnd"})
         for(HWND tray=nullptr;(tray=FindWindowExW(nullptr,tray,name,nullptr))!=nullptr;){
             RECT bounds{};
+            if(visibleOnly&&!IsWindowVisible(tray))continue;
             if(GetWindowRect(tray,&bounds)&&PtInRect(&bounds,cursor))return true;
         }
     if(const HWND under=WindowFromPoint(cursor);under&&trayFlyout(GetAncestor(under,GA_ROOT)))return true;
     GUITHREADINFO thread{sizeof(thread)};
     if(GetGUIThreadInfo(0,&thread)&&(thread.flags&(GUI_INMENUMODE|GUI_POPUPMENUMODE|GUI_SYSTEMMENUMODE)))return true;
     return trayFlyout(GetForegroundWindow());
-}
 }
 
 void App::showSystemTray() {

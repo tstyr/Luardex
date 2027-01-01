@@ -454,7 +454,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     peekAfterRestore=false;
     // Any other show or hide, recovery included, takes over from a temporary show.
     trayUi.peek.cancel(); KillTimer(bar,trayPeekTimer);
-    if (!hide) KillTimer(bar,trayHideCheckTimer);
+    if (!hide) {KillTimer(bar,trayHideCheckTimer);trayHideChecks=0;trayHideWaits=false;}
     if (hide&&(trayRestore.pending||sessionEnding)) {
         // Remembered, not dropped: it runs once the restore is confirmed or the session end is cancelled.
         temporaryTray=false;
