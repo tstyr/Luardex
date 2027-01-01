@@ -2,6 +2,7 @@
 // What the wallpaper page remembers: the pictures used lately and the ones put into the gallery. Lists of paths
 // only; nothing here touches a file.
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 #include <windows.h>
@@ -42,6 +43,55 @@ inline void keepInGallery(std::vector<std::wstring>& gallery,const std::vector<s
         for(auto at=gallery.end()-1;at!=gallery.begin();--at)if(!holdsPath(favorites,*at)){last=at;break;}
         gallery.erase(last);
     }
+}
+// The wallpaper in use. now: the picture Windows shows. told: Windows has answered, so that no picture means a plain
+// colour; before that, the one chosen here last stands in for the answer.
+inline const std::wstring& wallpaperInUse(const std::wstring& video,const std::wstring& now,bool told,const std::wstring& chosen) {
+    return !video.empty()?video:told||!now.empty()?now:chosen;
+}
+// Whether choosing it again would change nothing. A video that could not be played is worth another try.
+inline bool wallpaperSettled(const std::wstring& path,const std::wstring& shown,bool video,bool playing) {
+    return samePath(path,shown)&&(!video||playing);
+}
+// A video is accepted before its file is read, and may turn out not to be one that can be played.
+class VideoTrial {
+public:
+    // before: the video that was chosen until now, or nothing. While that one is on trial itself, the one before it
+    // is what is known to play.
+    void begin(const std::wstring& path,const std::wstring& before) {
+        if(!open_)before_=before;
+        path_=path;
+        open_=true;
+    }
+    void end() {open_=false;before_.clear();path_.clear();}
+    bool open() const {return open_;}
+    // It could not be played: what to go back to, empty for none. Nothing when it was not on trial.
+    std::optional<std::wstring> refused() {
+        if(samePath(path_,before_))before_.clear(); // Not again in its own place.
+        return interrupted();
+    }
+    // It ends before anything is known of it: what was known to play. Nothing when it was not on trial.
+    std::optional<std::wstring> interrupted() {
+        if(!open_)return std::nullopt;
+        auto before=std::move(before_);
+        end();
+        return before;
+    }
+private:
+    std::wstring before_,path_;
+    bool open_{};
+};
+// The one after shown, going round. One that could not be played is passed over, or the way would end before it each
+// time: choosing it leads back to shown. Nothing when there is no other.
+inline const std::wstring* wallpaperAfter(const std::vector<std::wstring>& offered,const std::wstring& shown,
+    const std::vector<std::wstring>& unplayable) {
+    const auto at=std::find_if(offered.begin(),offered.end(),[&](const auto& item){return samePath(item,shown);});
+    const size_t from=at==offered.end()?0:static_cast<size_t>(at-offered.begin())+1;
+    for(size_t step=0;step<offered.size();++step){
+        const auto& item=offered[(from+step)%offered.size()];
+        if(!samePath(item,shown)&&!holdsPath(unplayable,item))return &item;
+    }
+    return nullptr;
 }
 // Adds a picture to the favorites or takes it out. False, and nothing changes, when there is no room for it: the
 // settings are read back with no more than that.

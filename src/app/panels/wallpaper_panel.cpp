@@ -26,13 +26,14 @@ Thumb thumbAt(int scroll,int content,int view,int least) {
 }
 int clampScroll(int to,int content,int view) {return std::clamp(to,0,std::max(0,content-view));}
 
-std::wstring pictureOn(const RECT& area) {
+// Empty for a plain colour, and nothing when Windows did not answer.
+std::optional<std::wstring> pictureOn(const RECT& area) {
     ComPtr<IDesktopWallpaper> desktop;
     UINT count{};
-    std::wstring path;
+    std::optional<std::wstring> path;
     if(FAILED(CoCreateInstance(CLSID_DesktopWallpaper,nullptr,CLSCTX_ALL,IID_PPV_ARGS(&desktop)))||
         FAILED(desktop->GetMonitorDevicePathCount(&count)))return path;
-    for(UINT i=0;i<count&&path.empty();++i){
+    for(UINT i=0;i<count&&(!path||path->empty());++i){
         PWSTR device{},found{};
         RECT rect{};
         const auto result=desktop->GetMonitorDevicePathAt(i,&device);
@@ -42,14 +43,18 @@ std::wstring pictureOn(const RECT& area) {
             continue;
         const auto read=desktop->GetWallpaper(device,&found);
         const ShellString wallpaper(found,CoTaskMemFree);
-        if(SUCCEEDED(read)&&found)path=found;
+        if(SUCCEEDED(read))path=found?found:L"";
     }
     return path;
 }
 }
 
 const std::wstring& App::wallpaperShown() const {
-    return !cfg.video.empty()?cfg.video:!wallpaperNow.empty()?wallpaperNow:cfg.image;
+    return wallpaperInUse(cfg.video,wallpaperNow,wallpaperTold,cfg.image);
+}
+
+bool App::wallpaperUsed(const std::wstring& path) const {
+    return wallpaperSettled(path,wallpaperShown(),isVideo(path),wallpaper&&wallpaper->active());
 }
 
 const std::vector<std::wstring>& App::wallpaperList() const {
@@ -77,7 +82,8 @@ void App::watchWallpaper() {
                 // Ask before the query, so that nothing falls between them.
                 const bool heard=changed&&key&&
                     RegNotifyChangeKeyValue(key,FALSE,REG_NOTIFY_CHANGE_LAST_SET,changed.get(),TRUE)==ERROR_SUCCESS;
-                if(!updates->publish(pictureOn(area),[owner]{return PostMessageW(owner,wallpaperFound,0,0);}))break;
+                if(auto picture=pictureOn(area);
+                    picture&&!updates->publish(std::move(*picture),[owner]{return PostMessageW(owner,wallpaperFound,0,0);}))break;
                 if(!heard){log(L"Wallpaper changes are not followed");break;}
                 const HANDLE either[]{stop.get(),changed.get()};
                 if(WaitForMultipleObjects(2,either,FALSE,INFINITE)!=WAIT_OBJECT_0+1)break;
@@ -92,7 +98,8 @@ void App::watchWallpaper() {
 }
 
 void App::wallpaperChanged(std::wstring path) {
-    if(samePath(path,wallpaperNow))return;
+    const bool first=!std::exchange(wallpaperTold,true);
+    if(samePath(path,wallpaperNow)&&!(first&&path.empty()))return;
     wallpaperNow=std::move(path);
     showWallpaper();
 }
@@ -156,7 +163,7 @@ void App::wallpaperWidgets() {
         thumbs->setTile({wallpaperGrid().tileWidth(),wallpaperGrid().tileHeight()});
         thumbs->retry();
     }
-    wallpaperNote.clear();
+    if(!std::exchange(wallpaperNoteWaits,false))wallpaperNote.clear();
     refreshWallpapers(false);
     showWallpaper();
     watchWallpaper();
@@ -204,10 +211,9 @@ void App::refreshWallpapers(bool settled) {
 
 // What a screen reader says of the tiles.
 void App::nameWallpapers() {
-    const auto& shown=wallpaperShown();
     for(size_t i=0;i<wallPane.items.size();++i){
         const auto& path=wallPane.items[i];
-        const auto caption=filename(path)+(isVideo(path)?L"、動画":L"、静止画")+(samePath(path,shown)?L"、使用中":L"")+
+        const auto caption=filename(path)+(isVideo(path)?L"、動画":L"、静止画")+(wallpaperUsed(path)?L"、使用中":L"")+
             (holdsPath(cfg.favorites,path)?L"、お気に入り":L"");
         if(windowText(wallPane.tiles[i])!=caption)SetWindowTextW(wallPane.tiles[i],caption.c_str());
     }
@@ -357,7 +363,7 @@ void App::saveWallpapers() {
 void App::useWallpaper(size_t at) {
     if(at>=wallPane.items.size())return;
     const auto path=wallPane.items[at];
-    if(samePath(path,wallpaperShown()))return;
+    if(wallpaperUsed(path))return;
     if(thumbs&&thumbs->look(path)==Thumbnails::Look::missing){
         wallpaperNote=L"元のファイルが見つからないため、適用できません";
         showWallpaper();
@@ -393,6 +399,8 @@ void App::forgetWallpaper(size_t at) {
 }
 
 void App::stopVideo() {
+    videoTrial.end();
+    wallpaperNote.clear();
     if(!cfg.video.empty())stoppedVideo=cfg.video;
     cfg.video.clear();
     startVideo({});
@@ -418,7 +426,7 @@ void App::wallpaperMenu(size_t at,POINT where) {
     if(at>=wallPane.items.size())return;
     const auto path=wallPane.items[at];
     const auto menu=CreatePopupMenu();
-    AppendMenuW(menu,MF_STRING|(samePath(path,wallpaperShown())?MF_GRAYED:0),1,L"壁紙にする\tEnter");
+    AppendMenuW(menu,MF_STRING|(wallpaperUsed(path)?MF_GRAYED:0),1,L"壁紙にする\tEnter");
     AppendMenuW(menu,MF_STRING,2,holdsPath(cfg.favorites,path)?L"お気に入りから外す\tF":L"お気に入りに追加\tF");
     if(wallTab!=WallpaperTab::favorites)
         AppendMenuW(menu,MF_STRING,3,wallTab==WallpaperTab::history?L"履歴から削除\tDelete":L"ギャラリーから外す\tDelete");
@@ -518,7 +526,7 @@ bool App::drawWallpaperButton(const ButtonPaint& paint) {
 void App::drawWallpaperTile(HDC dc,RECT r,size_t at) {
     const auto c=palette();
     const auto& path=wallPane.items[at];
-    const bool active=static_cast<int>(at)==activeWallpaper(),used=samePath(path,wallpaperShown()),moving=isVideo(path);
+    const bool active=static_cast<int>(at)==activeWallpaper(),used=wallpaperUsed(path),moving=isVideo(path);
     const auto look=thumbs?thumbs->look(path):Thumbnails::Look::none;
     if(look==Thumbnails::Look::waiting&&thumbs)thumbs->request(path);
     const bool picture=look==Thumbnails::Look::ready&&thumbs->drawRound(dc,r,path,p(corner),active?veil:BYTE{0});

@@ -204,6 +204,7 @@ bool App::runPaletteRow(const AppItem& item) {
     const auto showWallpaperPath=[&](std::wstring path){
         applyWallpaper(path,dropdown);
         if(wallpaperNote.empty()){closeTool();return;}
+        wallpaperNoteWaits=true;
         DestroyWindow(tool);
         setPanel(Panel::wallpaper);
     };
@@ -232,15 +233,17 @@ bool App::runPaletteRow(const AppItem& item) {
         stopVideo();
         break;
     case PaletteCommandId::wallpaperResume:
-        if(cfg.video.empty()&&!stoppedVideo.empty())showWallpaperPath(stoppedVideo);
+        if(wallpaper&&wallpaper->active())break; // The row says that it plays.
+        if(const auto& path=cfg.video.empty()?stoppedVideo:cfg.video;!path.empty())showWallpaperPath(path);
         break;
     case PaletteCommandId::wallpaperNext:{
         const auto& offered=cfg.favorites.empty()?cfg.gallery:cfg.favorites;
-        if(offered.empty())break;
-        const auto& shown=wallpaperShown();
-        const auto current=std::find_if(offered.begin(),offered.end(),[&](const std::wstring& path){return samePath(path,shown);});
-        const auto next=current==offered.end()||std::next(current)==offered.end()?offered.begin():std::next(current);
-        if(next!=current)showWallpaperPath(*next);
+        const auto* next=wallpaperAfter(offered,wallpaperShown(),unplayableVideos);
+        if(!next){ // Every other one has failed. Their drive may be back by now, so they get another turn.
+            unplayableVideos.clear();
+            next=wallpaperAfter(offered,wallpaperShown(),unplayableVideos);
+        }
+        if(next)showWallpaperPath(*next);
         break;
     }
     case PaletteCommandId::scene:

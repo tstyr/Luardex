@@ -141,7 +141,7 @@ bool Wallpaper::prepare(UINT message) {
 bool Wallpaper::open(const std::wstring& path, RECT monitor) {
     cancelFade();
     auto prepared = std::exchange(prepared_, {}); // Let go of at the end, whatever happens.
-    close(); deviceLost_ = false;
+    close(); deviceLost_ = refused_ = false;
     auto fail = [&](const wchar_t* context, HRESULT result) {
         status_ = std::wstring(context) + L" " + errorHex(result);
         log(L"Wallpaper " + status_); close(); return false;
@@ -255,13 +255,14 @@ bool Wallpaper::event(UINT event, DWORD) {
         ComPtr<IMFMediaError> error; engine_->GetError(&error);
         const HRESULT hr = error ? error->GetExtendedErrorCode() : E_FAIL;
         deviceLost_ = FAILED(device_->GetDeviceRemovedReason());
+        refused_ = !deviceLost_ && !loaded_;
         status_ = L"動画を再生できません " + errorHex(hr);
         log(L"Wallpaper decode failure " + errorHex(hr));
         close(); return false;
     }
     if (event == MF_MEDIA_ENGINE_EVENT_CANPLAY && !loaded_) {
         loaded_ = engine_->HasVideo() != FALSE;
-        if (!loaded_) { status_ = L"動画トラックがありません"; close(); return false; }
+        if (!loaded_) { status_ = L"動画トラックがありません"; refused_ = true; close(); return false; }
         DWORD w{}, h{}; engine_->GetNativeVideoSize(&w, &h);
         log(L"Wallpaper can play " + std::to_wstring(w) + L"x" + std::to_wstring(h));
     }

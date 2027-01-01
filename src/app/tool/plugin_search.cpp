@@ -79,8 +79,8 @@ std::vector<App::PluginSearchRow> App::pluginSearchRows() const {
                 break;
             case PaletteCommandId::wallpaperPause:if(cfg.video.empty())told=L"動画の壁紙は再生していません";break;
             case PaletteCommandId::wallpaperResume:
-                if(!cfg.video.empty())told=L"動画の壁紙は再生中です";
-                else if(stoppedVideo.empty())told=L"止めた動画の壁紙はありません";
+                if(wallpaper&&wallpaper->active())told=L"動画の壁紙は再生中です";
+                else if(cfg.video.empty()&&stoppedVideo.empty())told=L"止めた動画の壁紙はありません";
                 break;
             case PaletteCommandId::wallpaperNext:
                 if(cfg.favorites.empty()&&cfg.gallery.empty())told=L"お気に入りにもギャラリーにも壁紙がありません";

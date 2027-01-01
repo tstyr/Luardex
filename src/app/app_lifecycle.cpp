@@ -203,6 +203,7 @@ void App::shutdown() {
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
     // What was changed just before the end. Any of the waits below can outlast the patience of --exit or of Windows.
+    endVideoTrial();
     settingsSave.flush(bar,cfg);
     retiringVideo.reset();
     retiring.reset();

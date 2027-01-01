@@ -20,10 +20,34 @@ void App::refreshWallpaperTint() {
 
 void App::videoClosed() {
     KillTimer(bar,frameTimer);
+    if(wallpaper->refused()){
+        const auto before=videoTrial.refused();
+        if(!before){showWallpaper();return;} // It has played before: the file or its drive may come back.
+        const auto reason=wallpaper->status();
+        if(!holdsPath(unplayableVideos,cfg.video))unplayableVideos.push_back(cfg.video);
+        cfg.video=*before;
+        startVideo(cfg.video); // Kept when it cannot be opened now, as at the start: its drive may come back.
+        refreshWallpaperTint();
+        log(L"Wallpaper choice taken back");
+        settingsChanged();
+        // The panel tells it, at once or when it is opened next. Nothing is opened from here: this runs inside the
+        // message of the video, and a dialog, a menu or another panel may be in use.
+        wallpaperNote=reason;
+        wallpaperNoteWaits=panel!=Panel::wallpaper;
+        showWallpaper();
+        return;
+    }
     if(!wallpaper->deviceLost())return;
     // The periodic check opens it again on the device that comes back.
     if(videoLosses.reopen(ticks()))videoRetries=3;
     else log(L"Wallpaper stays closed; the GPU device was lost too often");
+}
+
+void App::endVideoTrial() {
+    const auto before=videoTrial.interrupted();
+    if(!before)return;
+    cfg.video=*before;
+    settingsChanged();
 }
 
 void App::startVideo(const std::wstring& path) {
@@ -57,17 +81,17 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
     std::wstring error;
     if (isVideo(path)) {
         startVideo(path);
-        if (wallpaper&&wallpaper->active()) {cfg.video=path;refreshWallpaperTint();}
+        if (wallpaper&&wallpaper->active()) {videoTrial.begin(path,cfg.video);cfg.video=path;refreshWallpaperTint();}
         else {
             error=wallpaper?status:L"動画壁紙を開始できませんでした。";
             // The one that was playing goes on: a file that has gone must not cost it.
             if (wallpaper&&!cfg.video.empty()&&cfg.video!=path) startVideo(cfg.video);
             const bool back=wallpaper&&wallpaper->active();
-            if (!back) video.clear();
-            if (!back&&!cfg.video.empty()) {
-                cfg.video.clear();refreshWallpaperTint();
-                settingsChanged();
-            }
+            std::error_code missing;
+            // Only where it is the file: without a player nothing opens, and that may pass.
+            if ((back||!fs::exists(path,missing))&&!holdsPath(unplayableVideos,path)) unplayableVideos.push_back(path);
+            // cfg.video stays: when its drive is away now, the next start finds it again.
+            if (!back) {video.clear();videoTrial.end();}
         }
     } else {
         const auto hr=wallpaper?wallpaper->staticImage(path,monitor,animationsEnabled()&&!safe&&!full):E_UNEXPECTED;
@@ -76,6 +100,7 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
             status=error;
             if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
         } else {
+            videoTrial.end();
             cfg.image=wallpaperNow=path;cfg.video.clear();startVideo({});refreshWallpaperTint();
             if(wallpaper&&wallpaper->fading()){
                 scheduleFrame();
@@ -84,8 +109,9 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
         }
     }
     if (adding||error.empty()) {
-        keepInGallery(cfg.gallery,cfg.favorites,path,adding);
-        if (error.empty()) rememberWallpaper(cfg.wallpaperHistory,path);
+        const bool settled=error.empty()&&!videoTrial.open(); // policy() does it once a video plays.
+        if (adding||settled) keepInGallery(cfg.gallery,cfg.favorites,path,adding);
+        if (settled) rememberWallpaper(cfg.wallpaperHistory,path);
         settingsChanged();
         refreshWallpapers(true);
         if (tool&&toolType==Tool::settings&&page==4) {
@@ -102,7 +128,8 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
         }
     }
     wallpaperNote=error;
-    if (error.empty()) stoppedVideo.clear();
+    wallpaperNoteWaits=false;
+    if (error.empty()&&!videoTrial.open()) stoppedVideo.clear();
     showWallpaper();
     if (!error.empty()) {
         log(L"Wallpaper "+error);
@@ -200,6 +227,15 @@ void App::policy() {
         syncDeskWidgets(); // A plugin draws nothing while its widget is covered or the session cannot show it.
     }
     if (!wallpaper||!wallpaper->loaded()) return;
+    if(videoTrial.open()){
+        videoTrial.end();
+        stoppedVideo.clear();
+        dropPath(unplayableVideos,cfg.video);
+        keepInGallery(cfg.gallery,cfg.favorites,cfg.video,false);
+        rememberWallpaper(cfg.wallpaperHistory,cfg.video);
+        settingsChanged();
+        refreshWallpapers(true);
+    }
     const bool game=foregroundFull&&knownGame(active,gameRule.empty()?cfg.game:gameRule,cfg.keepPlaying);
     const bool covered=monitorFull||(IsZoomed(active)&&MonitorFromWindow(active,MONITOR_DEFAULTTONULL)==monitor);
     const bool pause=locked||screenOff||sleeping||game||layoutProfile(activeLayout).pauseVideo||(cfg.saver&&covered);

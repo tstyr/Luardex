@@ -1096,6 +1096,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd!=bar)return 0;
         sessionEnding=w!=0; // Still true once Windows ends the session: nothing is hidden any more.
         if(w){
+            endVideoTrial();
             settingsSave.flush(bar,cfg); // The process ends without shutdown().
             // History is erased and saved on its own thread, which Windows does not wait for.
             if(services&&!services->waitForHistory(std::chrono::milliseconds(1500)))
