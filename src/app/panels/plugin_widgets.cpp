@@ -210,6 +210,7 @@ std::wstring App::deskWidgetTitle(const DeskWidget& widget) const {
 
 void App::syncWidgetShield() {
     if(exiting)return;
+    if(!liveUi.tasks.items().empty())activityChanged(); // The names of tasks are hidden with the widgets.
     for(const auto& widget:widgetUi.deskWidgets){
         const bool shielded=deskWidgetShielded(*widget);
         if(shielded==widget->shielded)continue;

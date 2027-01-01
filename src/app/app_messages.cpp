@@ -171,11 +171,13 @@ void App::timer(UINT_PTR id) {
     case spectrumTimer:refreshSpectrum();break;
     case controlTipTimer:showControlTip();break;
     case captureTimer:updatePrivacyShield();break;
+    case activityTimer:KillTimer(bar,activityTimer);activityChanged();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
         settingsSave.tick(bar,cfg);
         updateImeIndicator();
         refreshOverview();
+        showActivities(); // How long ago each ended.
         followVolume();
         followBattery();
         if(refreshNoticePanel&&!GetCapture()){
@@ -908,6 +910,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return 0;
     // Either can switch the privacy shield, which the widgets on the desktop follow.
     case micReady:if(hwnd==bar&&!exiting){micChanged();syncWidgetShield();}return 0;
+    case WM_COPYDATA:return hwnd==bar&&l&&receiveActivity(*reinterpret_cast<const COPYDATASTRUCT*>(l))?TRUE:FALSE;
+    case activityArrived:if(hwnd==bar&&!exiting)takeActivities();return 0;
     case captureReady:if(hwnd==bar&&!exiting){captureLooked();syncWidgetShield();}return 0;
     case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
     case outputsReady:if(hwnd==bar&&!exiting)outputsChanged();return 0;
@@ -1168,6 +1172,11 @@ void App::openRoute(unsigned route) {
     if(route==3){showTool(Tool::apps);return;}
     if(route==11){page=4;showTool(Tool::settings);return;}
     if(route==routeNumber(L"plugin-store")){showPluginStore();return;}
+    if(route==routeNumber(L"activity")){
+        if(tool)DestroyWindow(tool);
+        setPanel(Panel::control,0,ControlPage::activity);
+        return;
+    }
     if(route==12){
         dockUi.forced=true;dockUi.insideAt=ticks();dockUi.visibleUntil=dockUi.insideAt+4200;refreshDockVisibility();
         return;

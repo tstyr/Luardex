@@ -95,7 +95,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         if (argument == L"--dev-profile") development = true;
         // Commands whose exit code the caller waits for. They must work even when an update is pending.
         // --open starts the application when none runs, and is then a normal start.
-        if (argument == L"--exit" || argument == L"--restore-windows" || argument.starts_with(L"--diagnose") ||
+        if (argument == L"--exit" || argument == L"--restore-windows" || argument == L"--activity" || argument.starts_with(L"--diagnose") ||
             (argument == L"--open" && FindWindowW(applicationWindow, nullptr))) command = true;
     }
     if (argv) LocalFree(argv);

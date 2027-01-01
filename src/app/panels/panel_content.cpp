@@ -185,7 +185,7 @@ void App::drawPanelContent(HDC dc,RECT area) {
             drawControlCenter(dc,area);
         }else{
             const auto caption=controlPage==ControlPage::mixer?L"アプリ別の音量":controlPage==ControlPage::output?L"オーディオ出力":
-                controlPage==ControlPage::plugins?L"プラグインの操作":controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
+                controlPage==ControlPage::plugins?L"プラグインの操作":activityPage()?L"作業":controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
             drawPanelTitle(dc,caption,area.right-p(ui::panelInset),true);
         }
     }
@@ -313,6 +313,11 @@ void App::panelWidgets(bool refresh) {
             const auto* link=L"プラグインの設定を開く";
             add(link,19,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+36,32);
             quickActionsChanged();
+        }else if(activityPage()){
+            listWidgets(L"作業");
+            const auto* clear=L"終わった作業を消す";
+            add(clear,listRefresh,320,298,MulDiv(ui::textWidth(clear,smallFont),1000,p(1000))+20,32);
+            showActivities();
         }else if(networkPage()){
             networkWidgets();
             const auto wide=[&](const wchar_t* text,int room){return MulDiv(ui::textWidth(text,smallFont),1000,p(1000))+room;};
@@ -410,6 +415,7 @@ void App::panelCommand(int id,int event) {
     if(id==listRefresh&&buttonPressed(event)){
         // From 40 on every notice of a control arrives here.
         if(networkPage())wifi.scan();
+        else if(activityPage())clearEndedActivities();
         else if(bluetoothPage())bluetooth.search(!bluetooth.snapshot()->searching);
     }
     if(id==19&&quickActionPage()){page=pluginsPage;showTool(Tool::settings);}
