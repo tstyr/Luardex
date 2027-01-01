@@ -72,9 +72,10 @@ void App::serviceChanged(WPARAM reason) {
     snapshot=std::move(next);
     if(noticeMode(snapshot)!=NoticeMode::list){
         // A banner owns a copy of its notice, independent of the service's list.
-        banner={};
+        const bool stays=bannerOwn||(awayUi.card&&!awayUi.card->has(WelcomeLine::Kind::notices));
+        if(!bannerOwn)banner={};
         bannerArrival={};
-        if(requestedPanel==Panel::fresh&&!(awayUi.card&&!awayUi.card->has(WelcomeLine::Kind::notices)))setPanel(Panel::closed);
+        if(requestedPanel==Panel::fresh&&!stays)setPanel(Panel::closed);
         if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
     }
     if(playbackChanged||mediaDetailsChanged)sendPluginMedia();
@@ -104,6 +105,7 @@ void App::serviceChanged(WPARAM reason) {
         // A recording can have begun since the last look, and the text must not be on screen even for a moment.
         if(!safe){showPrivacyShield(lookForCapture());syncWidgetShield();}
         banner=std::move(*arrival);
+        bannerOwn=false;
         bannerArrival=snapshot.arrival;
         DWORD length=5;SystemParametersInfoW(SPI_GETMESSAGEDURATION,0,&length,0);
         noticeUntil=ticks()+static_cast<ULONGLONG>(std::max(5UL,length))*1000;
@@ -219,6 +221,7 @@ void App::timer(UINT_PTR id) {
         const auto secondaryVisible=cfg.showMetrics&&std::find(cfg.modules.begin(),cfg.modules.end(),4)!=cfg.modules.end();
         const bool minuteChanged=clock!=currentClock;
         if(minuteChanged)updateCalendarClocks();
+        followSceneClock();
         if(secondaryVisible||minuteChanged||panel==Panel::monitor)measureBar();
         if(panel==Panel::calendar&&minuteChanged)InvalidateRect(dropdown,nullptr,FALSE);
         if(noticePane.window&&minuteChanged&&!GetCapture()){layoutNotices();InvalidateRect(noticePane.window,nullptr,FALSE);} // How long ago.

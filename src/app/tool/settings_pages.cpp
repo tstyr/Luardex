@@ -194,6 +194,7 @@ void App::SettingsPageBuilder::general() {
     footnote(L"プレゼンはウィジェットを隠し、動画と新着表示を止めます。省電力は動画を止め、プラグインのウィジェットの更新を減らします。");
     command(L"プロファイルを共有",L"書き出す",layoutExportSetting);
     command(L"共有されたプロファイル",L"読み込む",layoutImportSetting);
+    ownScenes();
     group(L"アプリ別のレイアウト");
     footnote(L"前面のアプリに合わせて自動で切り替えます。例: game.exe。空欄のルールは使いません。");
     for(size_t i=0;i<app.cfg.layoutApps.size();++i){

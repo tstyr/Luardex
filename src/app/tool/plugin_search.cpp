@@ -70,8 +70,10 @@ std::vector<App::PluginSearchRow> App::pluginSearchRows() const {
     const auto route=routePaletteInput(parsed,searchProviders);
     if(parsed.mode==PaletteMode::command){
         // Commands of the app itself: matched here, and what is typed for them is sent to nobody.
-        for(auto& row:paletteCommandRows(parsed)){
-            auto told=std::wstring(row.command->detail);
+        std::vector<std::wstring> own;
+        for(const auto& each:cfg.ownScenes)own.push_back(each.name);
+        for(auto& row:paletteCommandRows(parsed,own)){
+            auto told=row.detail;
             // Where it would do nothing now, the row says why.
             switch(row.command->id){
             case PaletteCommandId::privacy:

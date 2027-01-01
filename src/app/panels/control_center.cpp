@@ -25,7 +25,7 @@ SIZE controlTileSize(ControlTile::Kind kind) {
 // The parts for what is known now, in the room that layoutDropdown() leaves a panel below the bar.
 ControlLayout App::fittingControlRows() const {
     const int room=std::max(0,dropdownRoom())*96/static_cast<int>(scaledDpi(dpi,cfg.uiScale));
-    return controlLayout(radio.brightness>=0,radio.battery.present(),shownQuickActions.size(),room,!safe,galleryOffered());
+    return controlLayout(radio.brightness>=0,radio.battery.present(),shownQuickActions.size(),room,!safe,galleryOffered(),cfg.ownScenes.size());
 }
 
 // The bar, the work area or the scale moved: built anew where that changes what fits.
@@ -76,6 +76,7 @@ void App::controlCenterWidgets() {
     add(L"",11,rows.bluetooth);
     for(size_t i=0;i<controlActions.size();++i)add(controlActions[i].name,controlActions[i].id,rows.actions[i]);
     if(rows.showScenes)for(size_t i=0;i<rows.scenes.size();++i)add(L"",sceneFirst+static_cast<int>(i),rows.scenes[i]);
+    for(size_t i=0;i<rows.ownCount;++i)add(L"",ownSceneFirst+static_cast<int>(i),rows.own[i]);
     slider=level(L"システム音量",31,rows.volume,0);
     add(L"",8,rows.mute);
     if(radio.brightness>=0)level(L"ディスプレイの明るさ",33,rows.brightness,radio.brightness);
@@ -95,6 +96,11 @@ void App::nameControls() {
     name(11,controlCards[1].caption+L"、"+controlCards[1].status);
     for(size_t i=0;i<sceneOrder.size();++i)
         name(sceneFirst+static_cast<int>(i),L"シーン、"+sceneName(sceneOrder[i])+(sceneOrder[i]==activeLayout?L"、選択中":L""));
+    const auto& own=cfg.ownScenes;
+    const auto on=std::find_if(own.begin(),own.end(),[&](const auto& each){return ownSceneShown(each,cfg);});
+    ownSceneOn=on==own.end()?-1:static_cast<int>(on-own.begin());
+    for(size_t i=0;i<own.size();++i)
+        name(ownSceneFirst+static_cast<int>(i),uiText(L"自分のシーン")+L"、"+own[i].name+(static_cast<int>(i)==ownSceneOn?L"、選択中":L""));
     for(size_t i=0;i<shownQuickActions.size()&&i<4;++i)
         name(pluginTileFirst+static_cast<int>(i),shownQuickActions[i].label+L"、"+quickActionLine(shownQuickActions[i]));
 }
@@ -104,6 +110,9 @@ std::wstring App::sceneName(LayoutMode mode) const { return uiText(layoutNames[s
 // Another scene is in effect, whoever chose it.
 void App::sceneChanged() {
     if(!controlOverview())return;
+    if(fittingControlRows()!=controlRows){fitControlCenter();return;} // One was saved or removed.
+    for(size_t i=0;i<cfg.ownScenes.size();++i)
+        if(const auto pill=GetDlgItem(dropdown,detail+ownSceneFirst+static_cast<int>(i)))InvalidateRect(pill,nullptr,FALSE);
     for(size_t i=0;i<sceneOrder.size();++i)
         if(const auto pill=GetDlgItem(dropdown,detail+sceneFirst+static_cast<int>(i)))InvalidateRect(pill,nullptr,FALSE);
     nameControls();
@@ -309,6 +318,10 @@ std::vector<ui::Plate> App::controlCenterPlates() const {
         plates.push_back(controlPlate(rows.sceneRow,rows.sceneRow.h/2,ControlVeil::track));
         for(size_t i=0;i<rows.scenes.size();++i)add(rows.scenes[i],Kind::scene,sceneFirst+static_cast<int>(i));
     }
+    if(rows.ownCount){
+        plates.push_back(controlPlate(rows.ownRow,rows.ownRow.h/2,ControlVeil::track));
+        for(size_t i=0;i<rows.ownCount;++i)add(rows.own[i],Kind::scene,ownSceneFirst+static_cast<int>(i));
+    }
     plates.push_back(controlPlate(rows.volume,capsule/2,ControlVeil::track));
     add(rows.mute,Kind::mute,8);
     if(GetDlgItem(dropdown,detail+33))plates.push_back(controlPlate(rows.brightness,capsule/2,ControlVeil::track));
@@ -379,6 +392,8 @@ ControlTile App::controlTile(int choice) const {
         const auto mode=sceneOrder[static_cast<size_t>(choice-sceneFirst)];
         tile={Kind::scene,{},sceneName(mode),{},mode==activeLayout};
     }
+    else if(choice>=ownSceneFirst&&choice<ownSceneFirst+static_cast<int>(cfg.ownScenes.size()))
+        tile={Kind::scene,{},cfg.ownScenes[static_cast<size_t>(choice-ownSceneFirst)].name,{},choice-ownSceneFirst==ownSceneOn};
     // At the top it has no heading beside it, so it says where it leads.
     else if(choice==pluginTilesAll)tile={Kind::more,Glyph::chevron,controlRows.allOnTop?L"プラグイン":L"すべて表示"};
     else if(choice>=pluginTileFirst&&choice<pluginTileFirst+static_cast<int>(shownQuickActions.size())){
@@ -647,6 +662,10 @@ void App::showControlTip() {
         first=mode==LayoutMode::regular?L"前面のアプリや電源に合わせて切り替えます":
             !cfg.autoScene&&cfg.layoutMode==static_cast<int>(mode)?sceneName(mode)+L"に固定しています":sceneName(mode)+L"に固定します";
         if(mode!=LayoutMode::regular)second=sceneName(LayoutMode::regular)+L"を押すと自動に戻ります";
+    }else if(id>=ownSceneFirst&&id<ownSceneFirst+static_cast<int>(cfg.ownScenes.size())){
+        const auto& own=cfg.ownScenes[static_cast<size_t>(id-ownSceneFirst)];
+        first=own.name;
+        second=uiText(L"保存した外観、壁紙、Dock、ウィジェットにします")+(own.at<0?std::wstring{}:L" ("+ownSceneTime(own.at)+L")");
     }else if(id==13||id==controlStore||id==8)first=windowText(dropdownHover);
     else for(const auto& action:controlActions)if(action.id==id)first=action.name;
     if(first.empty())return;

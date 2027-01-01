@@ -331,7 +331,7 @@ add_test(NAME audio-output COMMAND AudioOutputScenario)
 set_tests_properties(audio-output PROPERTIES TIMEOUT 60)
 
 add_executable(ConfigScenario tests/ConfigScenario.cpp src/core/data_profile.cpp src/core/storage.cpp
-  src/services/config.cpp src/services/display_topology.cpp src/services/history.cpp src/services/config_effects.cpp src/services/launcher_usage.cpp)
+  src/services/config.cpp src/services/own_scene.cpp src/services/display_topology.cpp src/services/history.cpp src/services/config_effects.cpp src/services/launcher_usage.cpp)
 target_compile_features(ConfigScenario PRIVATE cxx_std_20)
 target_compile_definitions(ConfigScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(ConfigScenario PRIVATE /W4 /utf-8 /EHsc)

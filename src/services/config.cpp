@@ -163,6 +163,39 @@ JsonArray widgetList(const std::vector<WidgetPlacement>& input) {
     }
     return result;
 }
+// Where one widget stands, of a display set or a scene. Nothing when it has no id.
+std::optional<TopologyWidget> readPlace(const JsonObject& from) {
+    const auto flag = [&](const wchar_t* key, bool otherwise) {
+        return holds(from, key, JsonValueType::Boolean) ? from.GetNamedBoolean(key) : otherwise;
+    };
+    TopologyWidget widget;
+    widget.id = shortText(from, L"id", 100);
+    if (widget.id.empty()) return std::nullopt;
+    widget.monitor = shortText(from, L"monitor", 512);
+    widget.x = numberOr(from, L"x", 0, -32000, 32000);
+    widget.y = numberOr(from, L"y", 0, -32000, 32000);
+    // 0 for a built-in one. Otherwise within what readPlacements() allows.
+    widget.width = numberOr(from, L"width", 0, 0, 480);
+    widget.height = numberOr(from, L"height", 0, 0, 480);
+    if (widget.width < 120 || widget.height < 48) widget.width = widget.height = 0;
+    widget.visible = flag(L"visible", true);
+    widget.automatic = flag(L"automatic", false);
+    widget.corner = numberOr(from, L"corner", 0, 0, 3);
+    readStack(from, widget);
+    return widget;
+}
+JsonObject place(const TopologyWidget& widget) {
+    JsonObject to;
+    const auto number = [&](const wchar_t* key, int value) { to.SetNamedValue(key, JsonValue::CreateNumberValue(value)); };
+    to.SetNamedValue(L"id", JsonValue::CreateStringValue(widget.id));
+    to.SetNamedValue(L"monitor", JsonValue::CreateStringValue(widget.monitor));
+    number(L"x", widget.x); number(L"y", widget.y); number(L"width", widget.width); number(L"height", widget.height);
+    to.SetNamedValue(L"visible", JsonValue::CreateBooleanValue(widget.visible));
+    to.SetNamedValue(L"automatic", JsonValue::CreateBooleanValue(widget.automatic));
+    number(L"corner", widget.corner);
+    writeStack(to, widget);
+    return to;
+}
 // As readPlacements(). One without a usable key is left out.
 std::vector<TopologyProfile> readTopologies(const JsonObject& json, bool& whole) {
     std::vector<TopologyProfile> result;
@@ -183,22 +216,9 @@ std::vector<TopologyProfile> readTopologies(const JsonObject& json, bool& whole)
         if (holds(entry, L"widgets", JsonValueType::Array)) for (const auto& item : entry.GetNamedArray(L"widgets")) {
             if (kept.widgets.size() == topologyWidgetLimit) break;
             if (item.ValueType() != JsonValueType::Object) { whole = false; continue; }
-            const auto from = item.GetObject();
-            TopologyWidget widget;
-            widget.id = shortText(from, L"id", 100);
-            if (widget.id.empty()) { whole = false; continue; }
-            widget.monitor = shortText(from, L"monitor", 512);
-            widget.x = numberOr(from, L"x", 0, -32000, 32000);
-            widget.y = numberOr(from, L"y", 0, -32000, 32000);
-            // 0 for a built-in one. Otherwise within what readPlacements() allows.
-            widget.width = numberOr(from, L"width", 0, 0, 480);
-            widget.height = numberOr(from, L"height", 0, 0, 480);
-            if (widget.width < 120 || widget.height < 48) widget.width = widget.height = 0;
-            widget.visible = flag(from, L"visible", true);
-            widget.automatic = flag(from, L"automatic", false);
-            widget.corner = numberOr(from, L"corner", 0, 0, 3);
-            readStack(from, widget);
-            kept.widgets.push_back(std::move(widget));
+            auto widget = readPlace(item.GetObject());
+            if (!widget) { whole = false; continue; }
+            kept.widgets.push_back(std::move(*widget));
         }
         result.push_back(std::move(kept));
     }
@@ -208,24 +228,68 @@ JsonArray topologies(const std::vector<TopologyProfile>& input) {
     JsonArray result;
     for (const auto& kept : input) {
         JsonArray widgets;
-        for (const auto& widget : kept.widgets) {
-            JsonObject to;
-            const auto number = [&](const wchar_t* key, int value) { to.SetNamedValue(key, JsonValue::CreateNumberValue(value)); };
-            to.SetNamedValue(L"id", JsonValue::CreateStringValue(widget.id));
-            to.SetNamedValue(L"monitor", JsonValue::CreateStringValue(widget.monitor));
-            number(L"x", widget.x); number(L"y", widget.y); number(L"width", widget.width); number(L"height", widget.height);
-            to.SetNamedValue(L"visible", JsonValue::CreateBooleanValue(widget.visible));
-            to.SetNamedValue(L"automatic", JsonValue::CreateBooleanValue(widget.automatic));
-            number(L"corner", widget.corner);
-            writeStack(to, widget);
-            widgets.Append(to);
-        }
+        for (const auto& widget : kept.widgets) widgets.Append(place(widget));
         JsonObject entry;
         entry.SetNamedValue(L"key", JsonValue::CreateStringValue(kept.key));
         entry.SetNamedValue(L"shellDisplay", JsonValue::CreateStringValue(kept.shellDisplay));
         entry.SetNamedValue(L"dockAlways", JsonValue::CreateBooleanValue(kept.dockAlways));
         entry.SetNamedValue(L"dockWorkArea", JsonValue::CreateBooleanValue(kept.dockWorkArea));
         entry.SetNamedValue(L"widgets", widgets);
+        result.Append(entry);
+    }
+    return result;
+}
+// One without a name is left out: nothing could be said of it.
+std::vector<OwnScene> readOwnScenes(const JsonObject& json, bool& whole) {
+    std::vector<OwnScene> result;
+    for (const auto& value : json.GetNamedArray(L"ownScenes")) {
+        if (result.size() == ownSceneMost) { whole = false; break; }
+        if (value.ValueType() != JsonValueType::Object) { whole = false; continue; }
+        const auto entry = value.GetObject();
+        const auto flag = [&](const wchar_t* key) { return holds(entry, key, JsonValueType::Boolean) && entry.GetNamedBoolean(key); };
+        OwnScene scene;
+        scene.name = ownSceneName(shortText(entry, L"name", 256));
+        if (scene.name.empty()) { whole = false; continue; }
+        scene.at = numberOr(entry, L"at", -1, -1, 24 * 60 - 1);
+        scene.light = flag(L"light");
+        scene.systemTheme = flag(L"systemTheme");
+        scene.wallAccent = flag(L"wallAccent");
+        scene.tint = numberOr(entry, L"tint", 0, 0, lookLimits::tintMost);
+        scene.wallpaper = shortText(entry, L"wallpaper", 32767);
+        scene.dockAlways = flag(L"dockAlways");
+        if (holds(entry, L"pins", JsonValueType::Array)) for (const auto& item : entry.GetNamedArray(L"pins")) {
+            if (scene.pins.size() == 24) break;
+            if (item.ValueType() != JsonValueType::String) { whole = false; continue; }
+            scene.pins.push_back(std::wstring(item.GetString()));
+        }
+        if (holds(entry, L"widgets", JsonValueType::Array)) scene.widgets = readWidgets(entry, whole);
+        if (holds(entry, L"pluginWidgets", JsonValueType::Array)) for (const auto& item : entry.GetNamedArray(L"pluginWidgets")) {
+            if (scene.pluginWidgets.size() == topologyWidgetLimit) break;
+            auto widget = item.ValueType() == JsonValueType::Object ? readPlace(item.GetObject()) : std::nullopt;
+            if (!widget) { whole = false; continue; }
+            scene.pluginWidgets.push_back(std::move(*widget));
+        }
+        result.push_back(std::move(scene));
+    }
+    return result;
+}
+JsonArray ownSceneList(const std::vector<OwnScene>& input) {
+    JsonArray result;
+    for (const auto& scene : input) {
+        JsonObject entry;
+        const auto text = [&](const wchar_t* key, const std::wstring& value) { entry.SetNamedValue(key, JsonValue::CreateStringValue(value)); };
+        const auto flag = [&](const wchar_t* key, bool value) { entry.SetNamedValue(key, JsonValue::CreateBooleanValue(value)); };
+        text(L"name", scene.name);
+        entry.SetNamedValue(L"at", JsonValue::CreateNumberValue(scene.at));
+        flag(L"light", scene.light); flag(L"systemTheme", scene.systemTheme); flag(L"wallAccent", scene.wallAccent);
+        entry.SetNamedValue(L"tint", JsonValue::CreateNumberValue(scene.tint));
+        text(L"wallpaper", scene.wallpaper);
+        flag(L"dockAlways", scene.dockAlways);
+        entry.SetNamedValue(L"pins", strings(scene.pins));
+        entry.SetNamedValue(L"widgets", widgetList(scene.widgets));
+        JsonArray places;
+        for (const auto& widget : scene.pluginWidgets) places.Append(place(widget));
+        entry.SetNamedValue(L"pluginWidgets", places);
         result.Append(entry);
     }
     return result;
@@ -272,6 +336,11 @@ Config interpret(const JsonObject& json) {
         bool whole = true;
         c.topologyProfiles = readTopologies(json, whole);
         if (!whole) c.ignored.emplace_back(L"topologyProfiles");
+    }
+    if (usable(L"ownScenes", JsonValueType::Array)) {
+        bool whole = true;
+        c.ownScenes = readOwnScenes(json, whole);
+        if (!whole) c.ignored.emplace_back(L"ownScenes");
     }
     flag(L"englishInterface", c.englishInterface);
     flag(L"wallAccent", c.wallAccent);
@@ -412,6 +481,7 @@ std::string serialize(const Config& c) {
     text(L"shellDisplay",c.shellDisplay);
     flag(L"autoTopologyRestore", c.autoTopologyRestore);
     json.SetNamedValue(L"topologyProfiles", topologies(c.topologyProfiles));
+    json.SetNamedValue(L"ownScenes", ownSceneList(c.ownScenes));
     flag(L"englishInterface", c.englishInterface);
     flag(L"hideTaskbar", c.hideTaskbar); flag(L"powerSaver", c.saver); flag(L"reserveTop", c.reserveTop);
     flag(L"weatherBar", c.weatherBar);

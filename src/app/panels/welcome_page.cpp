@@ -45,6 +45,7 @@ bool App::showWelcome() {
     if(card.lines.empty())return false;
     if(!safe){showPrivacyShield(lookForCapture());syncWidgetShield();} // As for a banner: names must not show even for a moment.
     banner={};
+    bannerOwn=false;
     bannerArrival={};
     awayUi.card=std::move(card);
     noticeUntil=ticks()+welcomeShown;
