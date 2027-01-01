@@ -1233,6 +1233,9 @@ private:
     AccessibleTraits accessibleTraits(HWND control) const;
     std::vector<AccessibleText> paintedTexts(HWND window);
     static std::optional<bool> viewToggleState(HWND control);
+    static std::optional<AccessibleTraits> viewSliderTraits(HWND control);
+    static PluginViewPane* viewPaneOf(HWND window);
+    void paintViewPane(const PluginViewPane& pane,HDC dc,const RECT& client);
     static LRESULT CALLBACK buttonSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     static LRESULT CALLBACK sliderSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     struct SettingsSliderSlide {HWND window{}; double from{}; int to{}; ULONGLONG start{};} settingsSliderSlide;

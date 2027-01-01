@@ -402,6 +402,36 @@ void checkGlassResizeBitIdentical() {
 }
 }
 
+void checkTooLargeSurface() {
+    const HWND content = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"Static", L"",
+        WS_POPUP, 0, 0, 400, 300, nullptr, nullptr, instance(), nullptr);
+    require(content && SetLayeredWindowAttributes(content, 0, 1, LWA_ALPHA), "could not create the content");
+    ShowWindow(content, SW_SHOWNOACTIVATE);
+    const auto shown = [] {
+        for (HWND layer = nullptr; (layer = FindWindowExW(nullptr, layer, L"DesktopExtension.Material", nullptr)) != nullptr;) {
+            DWORD process{};
+            GetWindowThreadProcessId(layer, &process);
+            if (process == GetCurrentProcessId() && IsWindowVisible(layer)) return true;
+        }
+        return false;
+    };
+    const auto resize = [&](int width, int height) {
+        SetWindowPos(content, nullptr, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    };
+    {
+        GlassSurface surface;
+        require(surface.sync(content, 12, 13, {}, SurfaceInput::none, 1) && shown(), "the material is shown");
+        resize(3840, 2160);
+        require(surface.sync(content, 12, 26, {}, SurfaceInput::none, 1) && shown(), "a 4K window gets its material");
+        resize(7680, 4320);
+        require(!surface.sync(content, 12, 26, {}, SurfaceInput::none, 1), "a size past the limit is refused");
+        require(!shown(), "the material of the earlier size stays behind the window");
+        resize(400, 300);
+        require(surface.sync(content, 12, 13, {}, SurfaceInput::none, 1) && shown(), "the material comes back");
+    }
+    DestroyWindow(content);
+}
+
 int main() {
     checkCoverage();
     checkComposite();
@@ -411,6 +441,7 @@ int main() {
     checkLightOverDark();
     checkRegionCache();
     checkGlassResizeBitIdentical();
+    checkTooLargeSurface();
     std::puts("surface plates OK");
     return 0;
 }

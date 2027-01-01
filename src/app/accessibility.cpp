@@ -27,7 +27,7 @@ HANDLE markWindow(HWND window) {
     return SetPropW(window, windowMark, mark) ? mark : nullptr;
 }
 bool isClass(HWND window, const wchar_t* name) {
-    wchar_t type[16]{};
+    wchar_t type[32]{};
     GetClassNameW(window, type, static_cast<int>(std::size(type)));
     return CompareStringOrdinal(type, -1, name, -1, TRUE) == CSTR_EQUAL;
 }
@@ -318,7 +318,12 @@ public:
         if (!value) return E_POINTER;
         *value = nullptr;
         const auto data = data_.get();
-        return data ? data->standard->get_accValue(child, value) : CO_E_OBJNOTCONNECTED;
+        if (!data) return CO_E_OBJNOTCONNECTED;
+        const auto own = isSelf(child) ? data->traits(window_).value : std::wstring{};
+        if (!connected()) return CO_E_OBJNOTCONNECTED;
+        if (own.empty()) return data->standard->get_accValue(child, value);
+        *value = copy(own);
+        return *value ? S_OK : E_OUTOFMEMORY;
     }
     HRESULT STDMETHODCALLTYPE get_accDescription(VARIANT child, BSTR* value) override {
         if (!value) return E_POINTER;
@@ -642,6 +647,29 @@ private:
     WindowData<std::function<std::wstring(HWND)>> name_;
 };
 
+constexpr UINT_PTR rangeId = 0x55494133;
+LRESULT CALLBACK keepRange(HWND window, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR range) {
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(window, keepRange, id);
+        delete reinterpret_cast<SliderRange*>(range);
+    }
+    return DefSubclassProc(window, msg, w, l);
+}
+// Without a range of its own, a position stands for itself.
+SliderRange rangeOf(HWND slider) {
+    DWORD_PTR known{};
+    if (GetWindowSubclass(slider, keepRange, rangeId, &known) && known) return *reinterpret_cast<SliderRange*>(known);
+    return {static_cast<double>(SendMessageW(slider, TBM_GETRANGEMIN, 0, 0)),
+        static_cast<double>(SendMessageW(slider, TBM_GETRANGEMAX, 0, 0)), 1};
+}
+double sliderValue(HWND slider, LRESULT position) {
+    const auto range = rangeOf(slider);
+    if (position >= SendMessageW(slider, TBM_GETRANGEMAX, 0, 0)) return range.maximum;
+    const auto steps = position - SendMessageW(slider, TBM_GETRANGEMIN, 0, 0);
+    const double value = range.minimum + static_cast<double>(steps) * range.step;
+    return std::abs(value) < range.step * 1e-9 ? 0 : value; // Binary fractions leave a trace where zero is meant.
+}
+
 // A trackbar set from outside does not tell its parent, so the value would show without taking effect.
 class SliderWindow final : public PatternWindow<IRangeValueProvider, UIA_RangeValuePatternId, UIA_SliderControlTypeId> {
 public:
@@ -664,23 +692,32 @@ public:
     HRESULT STDMETHODCALLTYPE SetValue(double value) override {
         if (gone()) return UIA_E_ELEMENTNOTAVAILABLE;
         if (!IsWindowEnabled(window_)) return UIA_E_ELEMENTNOTENABLED;
-        if (!(value >= ask(TBM_GETRANGEMIN) && value <= ask(TBM_GETRANGEMAX))) return E_INVALIDARG;
-        SendMessageW(window_, TBM_SETPOS, TRUE, std::lround(value));
+        const auto range = rangeOf(window_);
+        if (!(value >= range.minimum && value <= range.maximum)) return E_INVALIDARG;
+        const auto first = ask(TBM_GETRANGEMIN), last = ask(TBM_GETRANGEMAX);
+        SendMessageW(window_, TBM_SETPOS, TRUE, value >= range.maximum ? last :
+            std::min<LRESULT>(last, first + std::lround((value - range.minimum) / range.step)));
         // As after a turn of the wheel. Posted, since the parent may replace the control.
         return PostMessageW(GetParent(window_), WM_HSCROLL, MAKEWPARAM(TB_THUMBPOSITION, ask(TBM_GETPOS)),
             reinterpret_cast<LPARAM>(window_)) ? S_OK : HRESULT_FROM_WIN32(GetLastError());
     }
-    HRESULT STDMETHODCALLTYPE get_Value(double* value) override { return tell(value, TBM_GETPOS); }
+    HRESULT STDMETHODCALLTYPE get_Value(double* value) override {
+        return gone() ? UIA_E_ELEMENTNOTAVAILABLE : give(value, sliderValue(window_, ask(TBM_GETPOS)));
+    }
     HRESULT STDMETHODCALLTYPE get_IsReadOnly(BOOL* value) override { return give(value, IsWindowEnabled(window_) ? FALSE : TRUE); }
-    HRESULT STDMETHODCALLTYPE get_Maximum(double* value) override { return tell(value, TBM_GETRANGEMAX); }
-    HRESULT STDMETHODCALLTYPE get_Minimum(double* value) override { return tell(value, TBM_GETRANGEMIN); }
+    HRESULT STDMETHODCALLTYPE get_Maximum(double* value) override {
+        return gone() ? UIA_E_ELEMENTNOTAVAILABLE : give(value, rangeOf(window_).maximum);
+    }
+    HRESULT STDMETHODCALLTYPE get_Minimum(double* value) override {
+        return gone() ? UIA_E_ELEMENTNOTAVAILABLE : give(value, rangeOf(window_).minimum);
+    }
     HRESULT STDMETHODCALLTYPE get_LargeChange(double* value) override { return tell(value, TBM_GETPAGESIZE); }
     HRESULT STDMETHODCALLTYPE get_SmallChange(double* value) override { return tell(value, TBM_GETLINESIZE); }
 
 private:
     LRESULT ask(UINT message) const { return SendMessageW(window_, message, 0, 0); }
-    HRESULT tell(double* value, UINT message) const {
-        return gone() ? UIA_E_ELEMENTNOTAVAILABLE : give(value, static_cast<double>(ask(message)));
+    HRESULT tell(double* value, UINT message) const { // A number of steps.
+        return gone() ? UIA_E_ELEMENTNOTAVAILABLE : give(value, static_cast<double>(ask(message)) * rangeOf(window_).step);
     }
 };
 } // namespace
@@ -691,7 +728,8 @@ std::optional<LRESULT> answer(HWND window, WPARAM w, LPARAM l, const AccessibleR
     const auto mark = markWindow(window);
     ComPtr<IAccessible> standard;
     // The generic object knows neither the role nor the action of a control.
-    const auto* type = isButton(window) ? L"Button" : isClass(window, L"Static") ? L"Static" : nullptr;
+    const auto* type = isButton(window) ? L"Button" : isClass(window, L"Static") ? L"Static" :
+        isClass(window, TRACKBAR_CLASSW) ? TRACKBAR_CLASSW : nullptr;
     const auto status = type ? CreateStdAccessibleProxyW(window, type, OBJID_CLIENT, IID_PPV_ARGS(&standard)) :
         CreateStdAccessibleObject(window, OBJID_CLIENT, IID_PPV_ARGS(&standard));
     if (!mark || FAILED(status) || !standard) return std::nullopt;
@@ -724,8 +762,8 @@ LRESULT CALLBACK watch(HWND window, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, D
     provider.Attach(new (std::nothrow) SliderWindow(window, mark));
     VARIANT before{}, after{};
     before.vt = after.vt = VT_R8;
-    before.dblVal = static_cast<double>(last);
-    after.dblVal = static_cast<double>(now);
+    before.dblVal = sliderValue(window, static_cast<LRESULT>(last));
+    after.dblVal = sliderValue(window, static_cast<LRESULT>(now));
     if (provider) UiaRaiseAutomationPropertyChangedEvent(provider.Get(), UIA_RangeValueValuePropertyId, before, after);
     return result;
 }
@@ -761,6 +799,17 @@ std::optional<LRESULT> answerScroll(HWND window, WPARAM w, LPARAM l, const Acces
 
 std::optional<LRESULT> answerSlider(HWND window, WPARAM w, LPARAM l) {
     return answerPattern<SliderWindow>(window, w, l);
+}
+
+void rangeSlider(HWND slider, const SliderRange& range) {
+    if (!slider || !(range.step > 0)) return;
+    DWORD_PTR known{};
+    if (GetWindowSubclass(slider, keepRange, rangeId, &known) && known) {
+        *reinterpret_cast<SliderRange*>(known) = range;
+        return;
+    }
+    auto* kept = new (std::nothrow) SliderRange(range);
+    if (kept && !SetWindowSubclass(slider, keepRange, rangeId, reinterpret_cast<DWORD_PTR>(kept))) delete kept;
 }
 
 std::optional<LRESULT> answerButton(HWND window, WPARAM w, LPARAM l) {

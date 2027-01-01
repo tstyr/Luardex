@@ -43,6 +43,13 @@ bool hasControl(ViewType type) {
 bool captioned(const ViewNode& node) {
     return node.type==ViewType::slider||node.type==ViewType::field||(node.type==ViewType::list&&!node.text.empty());
 }
+const ViewNode* viewNodeOf(HWND control) {
+    const auto parent=control?GetParent(control):nullptr;
+    const auto* pane=parent?static_cast<PluginViewPane*>(GetPropW(parent,viewProp)):nullptr;
+    if(!pane)return nullptr;
+    const auto at=std::find(pane->controls.begin(),pane->controls.end(),control);
+    return at==pane->controls.end()?nullptr:pane->layout.parts[static_cast<size_t>(at-pane->controls.begin())].node;
+}
 // Their window text is not their name.
 bool namedApart(ViewType type) { return type==ViewType::slider||type==ViewType::list||type==ViewType::field; }
 bool sameRows(const std::vector<ViewEntry>& a,const std::vector<ViewEntry>& b) {
@@ -456,6 +463,7 @@ void App::fillView(PluginViewPane& pane,ViewNode root) {
         if(!made)SetWindowTextW(control,text.c_str());
         if(namedApart(node.type))nameControl(control,node.text);
         if(node.type==ViewType::slider){
+            rangeSlider(control,{node.minimum,node.maximum,node.step});
             SendMessageW(control,TBM_SETRANGE,FALSE,MAKELPARAM(0,viewSliderCount(node)));
             if(control!=capture)SendMessageW(control,TBM_SETPOS,TRUE,viewSliderPosition(node));
         }else if(node.type==ViewType::list){
@@ -614,19 +622,27 @@ LRESULT CALLBACK App::viewPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     return self&&pane?self->viewPaneMessage(*pane,hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
 }
 
+PluginViewPane* App::viewPaneOf(HWND window) {
+    return window?static_cast<PluginViewPane*>(GetPropW(window,viewProp)):nullptr;
+}
 std::optional<bool> App::viewToggleState(HWND control) {
-    const auto* pane=static_cast<PluginViewPane*>(GetPropW(GetParent(control),viewProp));
-    if(!pane)return std::nullopt;
-    const auto at=std::find(pane->controls.begin(),pane->controls.end(),control);
-    if(at==pane->controls.end())return std::nullopt;
-    const auto& node=*pane->layout.parts[static_cast<size_t>(at-pane->controls.begin())].node;
-    if(node.type!=ViewType::toggle)return std::nullopt;
-    return node.on;
+    const auto* node=viewNodeOf(control);
+    if(!node||node->type!=ViewType::toggle)return std::nullopt;
+    return node->on;
+}
+// The value that is written beside a slider, for clients that would be told how far along it stands.
+std::optional<AccessibleTraits> App::viewSliderTraits(HWND control) {
+    const auto* node=viewNodeOf(control);
+    if(!node||node->type!=ViewType::slider)return std::nullopt;
+    return AccessibleTraits{node->text,0,0,viewSliderText(*node)};
 }
 
 LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
-    if(msg==WM_GETOBJECT)if(const auto answer=answerSlider(hwnd,w,l))return *answer;
+    if(msg==WM_GETOBJECT){
+        if(const auto answer=answerSlider(hwnd,w,l))return *answer;
+        if(const auto answer=app.answerAutomation(hwnd,w,l))return *answer;
+    }
     if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,viewSliderSkin,key);
     if(msg==WM_ERASEBKGND)return 1;
     // In a view that scrolls, the wheel moves the view and not the value under the pointer.
@@ -658,6 +674,30 @@ LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
     return result;
 }
 
+// What the pane draws itself: the cards, the headings, and what stands above a control. The controls draw the rest.
+void App::paintViewPane(const PluginViewPane& pane,HDC out,const RECT& client) {
+    ui::fill(out,client,viewBackground(pane.window));
+    const int margin=p(16);
+    for(size_t i=0;i<pane.layout.parts.size();++i){
+        const auto& part=pane.layout.parts[i];
+        const auto type=part.node->type;
+        const bool caption=type==ViewType::slider||type==ViewType::list;
+        if(type!=ViewType::card&&type!=ViewType::group&&type!=ViewType::separator&&type!=ViewType::field&&!caption)continue;
+        RECT box=part.box;
+        OffsetRect(&box,margin,margin-pane.scroll);
+        if(type==ViewType::field){ // All but the text, which the control draws.
+            ViewNode frame=*part.node;
+            frame.typed.clear();frame.hint.clear();
+            ViewPartState state;
+            state.focused=pane.controls[i]&&GetFocus()==pane.controls[i];
+            drawViewPart(out,frame,box,state);
+            continue;
+        }
+        if(caption)box.bottom=box.top+viewMetrics().caption;
+        drawViewPart(out,*part.node,box,{});
+    }
+}
+
 LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     const auto high=paletteFor(lightTheme(),true);
     std::optional<PaletteScope> shown;
@@ -679,28 +719,7 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
     case WM_PAINT:{
         PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
         RECT client{};GetClientRect(hwnd,&client);
-        bufferedPaint(dc,ps.rcPaint,[&](HDC out){
-            ui::fill(out,client,viewBackground(hwnd));
-            const int margin=p(16);
-            for(size_t i=0;i<pane.layout.parts.size();++i){
-                const auto& part=pane.layout.parts[i];
-                const auto type=part.node->type;
-                const bool caption=type==ViewType::slider||type==ViewType::list;
-                if(type!=ViewType::card&&type!=ViewType::group&&type!=ViewType::separator&&type!=ViewType::field&&!caption)continue;
-                RECT box=part.box;
-                OffsetRect(&box,margin,margin-pane.scroll);
-                if(type==ViewType::field){ // All but the text, which the control draws.
-                    ViewNode frame=*part.node;
-                    frame.typed.clear();frame.hint.clear();
-                    ViewPartState state;
-                    state.focused=pane.controls[i]&&GetFocus()==pane.controls[i];
-                    drawViewPart(out,frame,box,state);
-                    continue;
-                }
-                if(caption)box.bottom=box.top+viewMetrics().caption;
-                drawViewPart(out,*part.node,box,{});
-            }
-        });
+        bufferedPaint(dc,ps.rcPaint,[&](HDC out){paintViewPane(pane,out,client);});
         EndPaint(hwnd,&ps);return 0;
     }
     case WM_DRAWITEM:{

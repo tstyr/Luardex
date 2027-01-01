@@ -35,10 +35,16 @@ std::optional<bool> immJapaneseMode(ImeFocus focus) {
     return open != 0 && (conversion & IME_CMODE_NATIVE) != 0;
 }
 
-bool recentInput() {
+struct InputPace {
+    // Without an answer from Windows, keep reading as if there was input.
+    bool recent{true};
+    std::chrono::milliseconds wake{imeWakeMs};
+};
+InputPace inputPace() {
     LASTINPUTINFO last{sizeof(last)};
-    // Without the answer, keep reading as if there was input.
-    return !GetLastInputInfo(&last) || imeInputRecent(GetTickCount(), last.dwTime);
+    if (!GetLastInputInfo(&last)) return {};
+    const auto now = GetTickCount();
+    return {imeInputRecent(now, last.dwTime), std::chrono::milliseconds(imeWakeInterval(now, last.dwTime))};
 }
 
 HWND trayBridge() {
@@ -198,12 +204,12 @@ void ImeStatusReader::run(std::stop_token stop, HWND owner, UINT changed) {
     {
         ShellImeMode reader;
         std::unique_lock lock(mutex_);
-        constexpr auto activeInterval = std::chrono::milliseconds(100);
         const auto requested = [this] { return pending_.has_value(); };
         bool active = false;
+        auto interval = std::chrono::milliseconds(imeWakeMs);
         std::optional<ImeFocus> readFocus; // What the last read was for.
         while (!stop.stop_requested()) {
-            if (active) wake_.wait_for(lock, stop, activeInterval, requested);
+            if (active) wake_.wait_for(lock, stop, interval, requested);
             else wake_.wait(lock, stop, requested);
             if (stop.stop_requested()) break;
             const bool asked = requested();
@@ -211,7 +217,8 @@ void ImeStatusReader::run(std::stop_token stop, HWND owner, UINT changed) {
 
             lock.unlock();
             const auto focus = japaneseFocus();
-            const bool input = recentInput();
+            const auto [input, wake] = inputPace();
+            interval = wake;
             if (!asked && !input && focus == readFocus) {
                 lock.lock();
                 active = focus.has_value();

@@ -76,6 +76,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
         if(id>=80)return {uiText(L"追加")+L"、"+windowText(control)};
         return {id<70?uiText(L"画面にそろえる")+L"、"+windowText(control):std::wstring{}};
     }
+    if(auto slider=viewSliderTraits(control))return std::move(*slider);
     if(const auto on=viewToggleState(control))return {{},ROLE_SYSTEM_CHECKBUTTON,*on?STATE_SYSTEM_CHECKED:0};
     return {};
 }
@@ -95,6 +96,7 @@ std::vector<AccessibleText> App::paintedTexts(HWND window) {
     else if(window==noticePane.window)paintNotices(memory);
     else if(window==pluginPage.sampleWindow)paintPluginSample(memory,area);
     else if(window==storeWindow)drawStoreWindow(memory,area);
+    else if(const auto* pane=viewPaneOf(window))paintViewPane(*pane,memory,area);
     else drawTool(memory,area);
     DeleteDC(memory);
     std::vector<AccessibleText> texts;
@@ -161,7 +163,7 @@ std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
     if(const auto* item=mixerItemOf(window);item&&item->slider==window)return answerSlider(window,w,l);
     AccessibleReaders readers{[this](HWND hwnd){return accessibleTraits(hwnd);},nullptr};
     if(window==dropdown||window==tool||(window&&window==storeWindow)||window==listPane.window||window==mixerPane.window||window==noticePane.window||
-        (window&&window==pluginPage.sampleWindow))readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
+        (window&&window==pluginPage.sampleWindow)||viewPaneOf(window))readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
     return answerAccessible(window,w,l,readers);
 }
 } // namespace dx
