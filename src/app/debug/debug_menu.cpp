@@ -35,7 +35,7 @@ void App::toggleDebugMenu() {
 void App::openDebugPage() {
     if(!debugMenuShown())return;
     page=debugPage;
-    if(tool&&toolType==Tool::settings&&!toolClosing){
+    if(tool&&toolType==Tool::settings&&!toolClosing&&setupStep<0){
         buildTool();
         SetForegroundWindow(tool);
     }else showTool(Tool::settings);

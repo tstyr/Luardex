@@ -62,14 +62,16 @@ void App::buildSettings() {
     SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(0,0));
     if(find)SetWindowSubclass(find,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(this));
     nameControl(find,cue);
+    if(find&&setupStep>=0)ShowWindow(find,SW_HIDE); // The setup has no list of pages and nothing to search.
     settingsNav.window=makePane(uiText(L"カテゴリー").c_str());
     settingsBody.window=makePane(uiText(L"設定ページ").c_str());
     if(!settingsBody.window||!settingsNav.window)return;
     settingsLinks.clear();
     for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),0,1,0))
         settingsLinks.push_back(button(settingsNav.window,uiText(pages[static_cast<size_t>(place.page)]).c_str(),nav+place.page,0,0,1));
+    if(setupStep>=0)buildSetupButtons();
     fillSettingsPage();
-    for(const auto pane:{settingsNav.window,settingsBody.window})
+    for(const auto pane:{settingsNav.window,settingsBody.window})if(pane!=settingsNav.window||setupStep<0)
         SetWindowPos(pane,nullptr,0,0,0,0,
             SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOREDRAW);
 }
@@ -77,7 +79,8 @@ void App::buildSettings() {
 // Makes the controls of the page, in place of those that are there. Nothing may be drawn meanwhile: the caller hides
 // or holds the pane and paints it afterwards. kept: the search box of the plugin page, which stays as it is.
 void App::fillSettingsPage(HWND kept) {
-    if(page!=settingsBuiltPage)settingsBody.scroll=0;
+    startupShown.reset();
+    if(settingsShown()!=settingsBuiltPage)settingsBody.scroll=0;
     // Leaving the page drops an open plugin editor: the page is not refreshed while one is open.
     if(page!=pluginsPage){
         pluginPage.editId.clear();
@@ -91,7 +94,7 @@ void App::fillSettingsPage(HWND kept) {
     // dropped when another page is shown.
     if(page!=pluginsPage||page!=settingsBuiltPage||pluginPage.stale)forgetPluginList();
     pluginPage.stale=false;
-    settingsBuiltPage=page;
+    settingsBuiltPage=settingsShown();
     // Nothing may point to the controls once they go.
     settingsRows.clear();galleryButtons.clear();
     toolList=gameEdit=ruleEdit=cityEdit=pluginFilterEdit=nullptr;
@@ -105,7 +108,8 @@ void App::fillSettingsPage(HWND kept) {
     }
 
     SettingsPageBuilder builder{*this,settingsBody,settingsRows,pluginFilterEdit,kept};
-    switch(page){
+    if(setupStep>=0)builder.setup();
+    else switch(page){
     case 0:builder.general();break;
     case 1:builder.appearance();break;
     case 2:builder.bar();break;
@@ -140,7 +144,7 @@ void App::replaceSettingsPage(HWND kept) {
     closeSettingChoices(true);
     const HWND focused=GetFocus();
     const int focusId=IsChild(settingsBody.window,focused)?GetDlgCtrlID(focused):0;
-    const bool turned=page!=settingsBuiltPage;
+    const bool turned=settingsShown()!=settingsBuiltPage;
     settingsBuilding=IsWindowVisible(tool)!=FALSE;
     if(turned){
         KillTimer(bar,searchTimer); // The words in the search box asked for another page than this.
@@ -153,9 +157,9 @@ void App::replaceSettingsPage(HWND kept) {
     hold.release();
     if(turned){
         auto header=settingsPageArea();
-        header.bottom=p(frame::header);
+        if(setupStep<0)header.bottom=p(frame::header); // The setup says below the page how far it is.
         RedrawWindow(tool,&header,nullptr,RDW_INVALIDATE|RDW_NOERASE);
-        if(const auto link=GetDlgItem(settingsNav.window,nav+page))
+        if(const auto link=setupStep<0?GetDlgItem(settingsNav.window,nav+page):nullptr)
             NotifyWinEvent(EVENT_OBJECT_SELECTION,link,OBJID_CLIENT,CHILDID_SELF); // It was not made again.
     }
     paintSettings(settingsBody.window,false);
@@ -171,7 +175,7 @@ void App::replaceSettingsPage(HWND kept) {
 RECT App::settingsPageArea() const {
     RECT area{};
     GetClientRect(tool,&area);
-    area.left=p(frame::sidebar)+1;
+    if(setupStep<0)area.left=settingsSidebar()+1;
     return area;
 }
 
@@ -230,7 +234,7 @@ void App::layoutSettings(bool resized) {
     settingsLayout=true;
     RECT toolArea{};GetClientRect(tool,&toolArea);
     // Leave the window's native resize grips outside both clipped viewports.
-    const int sidebar=p(frame::sidebar), header=p(frame::header), grip=p(7), foot=p(10);
+    const int sidebar=settingsSidebar(), header=p(frame::header), grip=p(7), foot=p(setupStep<0?10:60);
     const int navLeft=p(frame::panelInset+settingsNavInset), navRight=p(frame::panelInset+frame::panelWidth-settingsNavInset);
     // Nothing is drawn until everything has its place.
     ControlMoves frameMoves(tool),navMoves(settingsNav.window);
@@ -239,6 +243,12 @@ void App::layoutSettings(bool resized) {
         p(frame::searchTop+frame::searchHeight)},p(settingsSearchPadding));
     frameMoves.add(settingsNav.window,navLeft,p(frame::navTop),navRight-navLeft,toolArea.bottom-p(frame::navTop)-p(frame::panelInset)-foot);
     frameMoves.add(settingsBody.window,sidebar+1,header,toolArea.right-sidebar-grip-1,toolArea.bottom-header-foot);
+    if(setupStep>=0&&setupNextButton&&setupBackButton){
+        const auto column=ui::settingsColumn(0,toolArea.right,p(frame::margin),p(frame::contentWidest));
+        const int buttonWidth=p(112),tall=p(32),top=toolArea.bottom-p(46),right=column.left+column.width;
+        frameMoves.add(setupNextButton,right-buttonWidth,top,buttonWidth,tall);
+        frameMoves.add(setupBackButton,right-2*buttonWidth-p(ui::space::s),top,buttonWidth,tall);
+    }
     const bool frameMoved=frameMoves.apply(); // First: the rest is measured in the panes.
     RECT navArea{},mainArea{};
     GetClientRect(settingsNav.window,&navArea);GetClientRect(settingsBody.window,&mainArea);
@@ -372,7 +382,7 @@ void App::updateSettingsHeaderRule() {
     const bool wanted=settingsBody.scroll>0;
     if(wanted==settingsHeaderRule)return;
     settingsHeaderRule=wanted;
-    const RECT line{p(frame::sidebar)+1,p(frame::header)-1,32767,p(frame::header)};
+    const RECT line{settingsSidebar()+1,p(frame::header)-1,32767,p(frame::header)};
     InvalidateRect(tool,&line,FALSE);
 }
 
@@ -455,7 +465,7 @@ RECT App::settingsEditFrame(HWND edit) const {
 }
 
 void App::drawSettingsEdit(HDC dc,HWND edit,const ui::Theme& c) const {
-    if(!edit)return;
+    if(!edit||(edit==find&&setupStep>=0))return;
     const auto frame=settingsEditFrame(edit);
     const bool sidebar=edit==find,search=settingsSearchBox(edit),focused=GetFocus()==edit;
     const auto face=settingsInset(sidebar?settingsPanel():c.card);
@@ -474,7 +484,7 @@ bool App::focusSettingsEditAt(HWND parent,POINT point) const {
         SetFocus(edit);
         return true;
     };
-    if(find&&GetParent(find)==parent)return hit(find);
+    if(find&&GetParent(find)==parent)return setupStep<0&&hit(find);
     for(auto child=GetWindow(parent,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
         if(isClass(child,L"EDIT")&&hit(child))return true;
     return false;

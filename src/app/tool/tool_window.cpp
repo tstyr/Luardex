@@ -22,7 +22,8 @@ RECT App::toolPlacement(Tool type,const RECT& work) const {
     if(settings){
         // Like the windowed launcher, settings must fit beneath the bar even when it reserves no work area.
         const auto room=settingsRoom(nullptr);
-        const auto size=ui::settingsWindowSize({settingsSize.cx,settingsSize.cy},{width(room),height(room)},
+        const auto usual=settingsUsualSize();
+        const auto size=ui::settingsWindowSize({usual.cx,usual.cy},{width(room),height(room)},
             [this](int value){return p(value);});
         const int x=room.left+(width(room)-size.width)/2,y=room.top+(height(room)-size.height)/2;
         return {x,y,x+size.width,y+size.height};
@@ -56,7 +57,8 @@ void App::fitSettings() {
     RECT bounds{};
     if(!tool||toolType!=Tool::settings||toolClosing||settingsResizing||IsIconic(tool)||!GetWindowRect(tool,&bounds))return;
     const auto room=settingsRoom(tool);
-    const auto size=ui::settingsWindowSize({settingsSize.cx,settingsSize.cy},{width(room),height(room)},
+    const auto usual=settingsUsualSize();
+    const auto size=ui::settingsWindowSize({usual.cx,usual.cy},{width(room),height(room)},
         [this](int value){return p(value);});
     // Keep the position chosen by the user where it still fits after the display changes.
     const auto x=std::clamp(bounds.left,room.left,std::max(room.left,room.right-size.width));
@@ -95,10 +97,14 @@ void App::showTool(Tool type) {
         if(find)SetFocus(find);
         return;
     }
+    const bool setup=std::exchange(setupAsked,false)&&type==Tool::settings;
     // Where the user works, for the search. Asked before the window that is there goes.
     const auto foreground=GetForegroundWindow();
     const auto display=MonitorFromWindow(!tool&&foreground?foreground:tool,MONITOR_DEFAULTTOPRIMARY);
-    if(tool&&toolType!=type)dropTool();
+    // The setup and the settings differ in their frame, and one that leaves is not turned into the other.
+    if(tool&&(toolType!=type||(type==Tool::settings&&setup!=(setupStep>=0))))dropTool();
+    if(!setup)setupStep=-1;
+    else if(setupStep<0)setupStep=0;
     const bool fresh=tool==nullptr;
     // The settings asked for again while they leave come back from where they are.
     const bool returning=tool&&toolClosing&&toolStart&&toolType==Tool::settings&&type==Tool::settings&&settingsMotion();
@@ -116,7 +122,7 @@ void App::showTool(Tool type) {
     searchReveal.reset();searchRevealAmount=1.;
     launcherUi.gridFilter=launcher::Filter::all;launcherUi.gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);launcherUi.gridFolders.clear();
     KillTimer(bar,searchTimer);
-    SetWindowTextW(tool,uiText(type==Tool::settings?L"Luardex 設定":type==Tool::search?
+    SetWindowTextW(tool,uiText(setup?L"Luardex 初期設定":type==Tool::settings?L"Luardex 設定":type==Tool::search?
         L"Luardex 検索":L"Luardex アプリ一覧").c_str());
     const auto style=GetWindowLongPtrW(tool,GWL_STYLE);
     SetWindowLongPtrW(tool,GWL_STYLE,type==Tool::settings?style|WS_THICKFRAME:style&~WS_THICKFRAME);
@@ -228,7 +234,8 @@ void App::showTool(Tool type) {
     }
     if(atOnce)SetWindowPos(tool,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE);
     SetForegroundWindow(tool);
-    if(find)SetFocus(find);
+    if(setup&&setupNextButton)SetFocus(setupNextButton);
+    else if(find)SetFocus(find);
     if(type==Tool::apps)refreshDockVisibility();
     if(type!=Tool::settings)presentLauncher();
     if(type==Tool::settings&&toolStart){
@@ -416,7 +423,7 @@ void App::buildTool(bool fullRebuild) {
     // WM_SETREDRAW would clear WS_VISIBLE, and DWM would then show no window for a frame. Nothing
     // paints until the message loop runs, so the controls are replaced and then painted at once.
     const bool settings=toolType==Tool::settings&&IsWindowVisible(tool);
-    if(settings&&settingsBuiltPage>=0&&page!=settingsBuiltPage&&settingsMotion())
+    if(settings&&settingsBuiltPage>=0&&settingsShown()!=settingsBuiltPage&&settingsMotion())
         beginToolFade(ui::motion::change,settingsPageArea()); // A new page crossfades.
     settingsBuilding=settings;
     for(auto* pane:{&settingsBody,&settingsNav}){
@@ -516,17 +523,18 @@ void App::drawTool(HDC dc,RECT rect) {
     const auto ground=settingsGround(),panelFace=settingsPanel();
     ui::fill(dc,rect,ground);
     namespace frame=ui::settingsFrame;
-    const int sidebar=p(frame::sidebar),header=p(frame::header),inset=p(frame::panelInset);
+    const bool setup=setupStep>=0;
+    const int sidebar=settingsSidebar(),header=p(frame::header),inset=p(frame::panelInset);
     // The list of pages lies on a panel of its own, whose corners follow those of the window.
-    ui::card(dc,{inset,inset,inset+p(frame::panelWidth),rect.bottom-inset},ui::innerRadius(p(ui::panelRadius),inset),
+    if(!setup)ui::card(dc,{inset,inset,inset+p(frame::panelWidth),rect.bottom-inset},ui::innerRadius(p(ui::panelRadius),inset),
         panelFace,highContrast()?c.line:ui::mix(panelFace,c.text,lightTheme()?.05:.06));
     drawSettingsEdit(dc,find,c);
     // The title and its sign stand in the column of the cards below them.
     const auto column=ui::settingsColumn(sidebar,rect.right,p(frame::margin),p(frame::contentWidest));
     const int tile=p(frame::titleTile),right=column.left+column.width;
-    drawSettingsHeaderIcon(dc,symbolAt(column.left,p(24),tile),pageGlyphs[static_cast<size_t>(page)]);
+    drawSettingsHeaderIcon(dc,symbolAt(column.left,p(24),tile),setup?setupGlyph():pageGlyphs[static_cast<size_t>(page)]);
     const int left=column.left+tile+p(ui::space::m);
-    surfaceText(dc,uiText(pages[page]),{left,p(19),std::min(right,static_cast<int>(rect.right)-p(48)),p(53)},hero,c.text);
+    surfaceText(dc,uiText(setup?setupTitle():pages[page]),{left,p(19),std::min(right,static_cast<int>(rect.right)-p(48)),p(53)},hero,c.text);
     constexpr std::array<const wchar_t*,std::tuple_size_v<decltype(pageGlyphs)>> descriptions{
         L"設定を保存、復元、初期化します。",L"表面の素材と表示の密度を調整します。",L"カプセルに表示する情報を整理します。",
         L"表示方法とピン留めを管理します。",L"静止画・動画と再生ルールを選びます。",L"時計、天気、監視をデスクトップに配置します。",
@@ -535,7 +543,8 @@ void App::drawTool(HDC dc,RECT rect) {
         L"標準タスクバーの表示と復旧手順です。",L"このビルドの情報を表示します。",L"追加した機能の有効・無効を切り替えます。",L"アプリ一覧の表示、履歴、動きを調整します。",
         L"動き、部品、見た目を確かめる開発用の機能です。"};
     static_assert(descriptions.back()!=nullptr,"every settings page needs a description");
-    surfaceText(dc,uiText(descriptions[page]),{left,p(53),right,p(73)},smallFont,c.quiet);
+    surfaceText(dc,uiText(setup?setupDescription():descriptions[page]),{left,p(53),right,p(73)},smallFont,c.quiet);
+    if(setup)surfaceText(dc,setupPlace(),{column.left,static_cast<int>(rect.bottom)-p(46),column.left+p(80),static_cast<int>(rect.bottom)-p(14)},smallFont,c.quiet);
     if(settingsBody.scroll>0)ui::fill(dc,{sidebar+1,header-1,rect.right,header},highContrast()?c.line:ui::mix(ground,c.text,.1));
     ui::card(dc,rect,p(ui::panelRadius),CLR_INVALID,highContrast()?c.line:ui::mix(ground,c.text,.12));
 }

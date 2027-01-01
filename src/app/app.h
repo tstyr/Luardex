@@ -41,6 +41,7 @@
 #include "app/panels/notice_banner.h"
 #include "app/panels/welcome_back.h"
 #include "services/desk_pack.h"
+#include "services/startup_entry.h"
 #include "app/panels/notice_pane.h"
 #include "app/bar/live_state.h"
 #include "app/bar/tray_state.h"
@@ -760,7 +761,28 @@ private:
     std::vector<HWND> settingsLinks;
     SIZE settingsSize{};
     bool settingsResizing{};
-    int settingsBuiltPage{-1};
+    int settingsBuiltPage{-1}; // As settingsShown() had it.
+    // The setup of the first start (setup_pages.cpp), in the same window: below zero it shows the settings.
+    static constexpr int setupFirstPage=100;
+    static constexpr SIZE setupSize{680,560};
+    int setupStep{-1};
+    bool setupAsked{}; // For the next showTool() alone.
+    bool setupHidesTaskbar{}; // Chosen, but not done before the last step.
+    HWND setupBackButton{},setupNextButton{};
+    std::optional<StartupEntry> startupShown; // What the page says about the start after the sign-in.
+    int settingsShown() const { return setupStep<0?page:setupFirstPage+setupStep; }
+    int settingsSidebar() const { return setupStep<0?p(ui::settingsFrame::sidebar):0; }
+    SIZE settingsUsualSize() const { return setupStep<0?settingsSize:setupSize; }
+    const wchar_t* setupTitle() const;
+    const wchar_t* setupDescription() const;
+    Glyph setupGlyph() const;
+    std::wstring setupPlace() const;
+    void showSetup();
+    void buildSetupButtons();
+    void updateSetupButtons();
+    void turnSetup(int by);
+    StartupPlace ownStartup() const;
+    void startupMayHaveChanged();
     bool settingsLayout{}, settingsBuilding{}, systemLight{true};
     bool settingsHeaderRule{}; // The page is scrolled, so a line divides it from the header.
     // The plate behind the selected page of the sidebar, and its way there from the one before.
@@ -1579,6 +1601,7 @@ private:
     void themeChanged(const Config& before,SettingsChange& change);
     bool handleGeneralSettings(int id,SettingsChange& change);
     bool handleSceneSettings(int id,SettingsChange& change);
+    bool handleSetupSettings(int id);
     bool handleAppearanceSettings(int id,SettingsChange& change);
     bool handleBarSettings(int id,SettingsChange& change);
     bool handleDockSettings(int id,SettingsChange& change);

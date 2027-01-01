@@ -169,11 +169,8 @@ void App::SettingsPageBuilder::launcherSettings() {
 void App::SettingsPageBuilder::general() {
     if(app.firstRunSetup){
         group(L"Luardex へようこそ");
-        footnote(L"トップバー、Dock、ランチャーを試せます。標準タスクバーは表示しています。"
-            L"Ctrl + Alt + Shift + F12 で、隠した標準タスクバーをいつでも戻せます。");
-        command(L"標準タスクバーを残して使う",L"はじめる",firstRunKeepTaskbarSetting);
-        if(!app.noTaskbar)
-            command(L"標準タスクバーを隠して使う",L"隠してはじめる",firstRunHideTaskbarSetting);
+        command(L"初期設定が残っています",L"続ける",setupOpenSetting);
+        footnote(L"トップバー、Dock、ランチャーはもう使えます。標準タスクバーは表示したままです。");
     }
     if(app.settingsSave.unread.newer){
         group(L"変更を保存していません");
@@ -182,6 +179,9 @@ void App::SettingsPageBuilder::general() {
     }
     group(L"言語");
     choice(L"画面の言語",app.cfg.englishInterface?L"English":L"日本語",languageChoiceSetting);
+    group(L"起動");
+    startup();
+    if(!app.safe&&!app.firstRunSetup)command(L"初期設定",L"開く",setupOpenSetting);
     group(L"ランチャー");
     command(L"アプリ・ファイル・設定",L"アプリ検索",1);
     command(L"インストール済みアプリ",L"アプリ一覧",2);

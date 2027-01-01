@@ -35,7 +35,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
         if(GetPropW(control,L"DesktopExtension.SettingToggle"))
             return {name.empty()?withoutState(windowText(control)):name,ROLE_SYSTEM_CHECKBUTTON,
                 GetPropW(control,L"DesktopExtension.SettingOn")?STATE_SYSTEM_CHECKED:0};
-        const bool material=!inStore&&page==1&&(id==setting+6||id==setting+7);
+        const bool material=!inStore&&(page==1||setupStep>=0)&&(id==setting+6||id==setting+7);
         if(material||GetPropW(control,segmentRow)||GetPropW(control,settingPill))
             return {name,ROLE_SYSTEM_RADIOBUTTON,GetPropW(control,L"DesktopExtension.SettingSelected")?STATE_SYSTEM_CHECKED:0};
         const auto tile=std::find(galleryButtons.begin(),galleryButtons.end(),control);

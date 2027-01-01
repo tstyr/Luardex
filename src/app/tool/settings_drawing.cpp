@@ -34,7 +34,7 @@ void App::drawSettingsHero(HDC dc,RECT area,int tile) const {
 COLORREF App::settingsUnder(HWND control) const {
     const auto c=palette();
     const auto* pane=pagePane(GetParent(control));
-    if(!pane)return c.card;
+    if(!pane)return setupStep>=0&&GetParent(control)==tool?settingsGround():c.card;
     POINT origin{};MapWindowPoints(control,pane->window,&origin,1);
     // The top of the surface is the end that is nearer to the text in both themes.
     if(PtInRect(&pane->hero,origin))

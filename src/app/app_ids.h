@@ -17,12 +17,12 @@ inline constexpr wchar_t settingsPaneClass[] = L"DesktopExtension.SettingsViewpo
 inline constexpr wchar_t developmentBarProperty[] = L"DesktopExtension.DevelopmentProfile";
 inline constexpr wchar_t instanceMutex[] = L"Local\\DesktopExtension.ShellHost";
 // A running instance receives routes by number, so new names go at the end.
-inline constexpr std::array<std::wstring_view,32> routes{L"settings",L"search",L"apps",L"control",L"media",
+inline constexpr std::array<std::wstring_view,33> routes{L"settings",L"search",L"apps",L"control",L"media",
     L"notifications",L"wallpaper",L"weather",L"monitor",L"mixer",L"gallery",L"dock",
     L"settings-general",L"settings-appearance",L"settings-bar",L"settings-dock",L"settings-wallpaper",
     L"settings-widgets",L"settings-media",L"settings-notifications",L"settings-weather",L"settings-monitor",
     L"settings-shortcuts",L"settings-performance",L"settings-recovery",L"settings-about",L"calendar",
-    L"settings-plugins",L"settings-launcher",L"plugin-store",L"activity",L"widgets"};
+    L"settings-plugins",L"settings-launcher",L"plugin-store",L"activity",L"widgets",L"setup"};
 inline unsigned routeNumber(const std::wstring& name) {
     auto found=std::find(routes.begin(),routes.end(),name);
     return found==routes.end()?0u:static_cast<unsigned>(found-routes.begin())+1;
@@ -132,11 +132,14 @@ inline constexpr int openPluginStoreSetting=1480, storeCloseId=1481, storeManage
 static_assert(storeManageId<1500);
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
-inline constexpr int firstRunKeepTaskbarSetting=277, firstRunHideTaskbarSetting=278;
 inline constexpr int layoutFirstSetting=280, layoutExportSetting=284, layoutImportSetting=285,
     layoutRuleFirst=286, layoutRuleApply=289;
 // The scenes that the user saves: for each of them a stride, with these parts.
 inline constexpr int ownSceneSetting=1600, ownSceneStride=8, ownSceneNameField=1660, ownSceneSave=1661, ownSceneBack=1662;
+// The setup of the first start, and the start after the sign-in.
+inline constexpr int setupOpenSetting=1680, setupBackSetting=1681, setupNextSetting=1682, setupKeepSetting=1683,
+    setupHideSetting=1684, startupSetting=1685;
+inline constexpr int setupSteps=4;
 // A whole desk as a file, below the theme packs.
 inline constexpr int deskExportSetting=1670, deskImportSetting=1671, deskUndoSetting=1672;
 inline constexpr int ownSceneUse=0, ownSceneWrite=1, ownSceneDelete=2, ownSceneWhen=3;
