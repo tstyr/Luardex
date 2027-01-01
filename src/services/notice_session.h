@@ -24,6 +24,7 @@ struct NoticeSession {
     // Order list reads, removals and ID probes even if they all happen in one GetTickCount64 tick.
     unsigned long long order{};
     bool requesting{}, synced{}, syncing{}, dirty{}, probing{};
+    bool subscribe{}; // Asked of the UI thread: see subscribeAfterRead().
     ULONGLONG lastPoll{};
     unsigned probeFrom{};
     long probeError{};

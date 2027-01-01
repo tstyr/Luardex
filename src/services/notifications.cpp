@@ -103,12 +103,14 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
         }
     } catch (const hresult_error& e) { log(L"Notification sync error " + errorHex(e.code())); }
     const auto fetchMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - readStart).count();
-    bool retry = false, subscribe = false;
+    bool retry = false;
     {
         std::lock_guard guard(state->lock);
         if (!state->owner || !state->inbox.finishRead(generation, retry)) co_return;
-        // The permission check at the start may have failed for a moment, and only its success subscribes.
-        subscribe = success && subscribeAfterRead(state->inbox.synced, state->values.identity, state->notification.value != 0);
+        // The permission check at the start may have failed for a moment, and only its success subscribes. The listener
+        // for that belongs to the UI thread, which does it at its next tick.
+        if (success && subscribeAfterRead(state->inbox.synced, state->values.identity, state->notification.value != 0))
+            state->inbox.subscribe = true;
         {
             const int status = success ? static_cast<int>(access) :
                 failedReadStatus(answered ? std::optional(static_cast<int>(access)) : std::nullopt);
@@ -179,7 +181,6 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
             }
         }
     }
-    if (subscribe) bindNotices(state, generation);
     if (retry) syncNotices(state);
 }
 
@@ -412,6 +413,25 @@ bool Services::wantsNotificationPolling() const {
 void Services::pollNotifications(bool hidden) {
     LASTINPUTINFO input{sizeof(input)};
     const unsigned long long idle = GetLastInputInfo(&input) ? GetTickCount() - input.dwTime : 0;
+    std::optional<NoticeSession::Generation> subscribing;
+    {
+        std::lock_guard lock(state_->lock);
+        if (std::exchange(state_->inbox.subscribe, false)) subscribing = state_->inbox.generation;
+    }
+    if (subscribing) {
+        bindNotices(state_, *subscribing);
+        bool bound{};
+        {
+            std::lock_guard lock(state_->lock);
+            bound = state_->notification.value != 0;
+            if (bound) state_->changed(2); // The application asks again whether it has to poll.
+        }
+        if (bound) { // Once more for what came before the event was there.
+            log(L"Notification event subscribed after a failed start");
+            syncNotices(state_);
+            return;
+        }
+    }
     {
         std::lock_guard lock(state_->lock);
         const auto now = ticks();
