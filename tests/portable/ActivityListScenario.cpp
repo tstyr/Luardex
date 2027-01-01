@@ -43,7 +43,7 @@ void messages() {
         check(unpackActivity(packActivity(each))==each,"a message arrives as it was sent");
     using namespace std::string_literals;
     check(!unpackActivity(L"")&&!unpackActivity(L"0\0"s)&&!unpackActivity(L"4\0a"s)&&!unpackActivity(L"x\0a"s),"broken messages are refused");
-    check(!unpackActivity(L"0\x66""g"s)&&!unpackActivity(L"0\xffff""g"s),"so is a progress past the end");
+    check(!unpackActivity(L"0\x66" L"g"s)&&!unpackActivity(L"0\xffff" L"g"s),"so is a progress past the end");
     check(!unpackActivity(L"0\0\u202e"s)&&!unpackActivity(L"0\0"s+std::wstring(41,L'x')),"and a name that cannot be shown");
 }
 
