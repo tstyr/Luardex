@@ -74,6 +74,19 @@ void trials() {
     check(trial.refused()==L"","it is not tried again in its own place");
 }
 
+void nextOne() {
+    const std::vector<std::wstring> offered{L"C:\\a.mp4",L"C:\\b.mp4",L"C:\\c.jpg"};
+    const auto after=[&](const wchar_t* shown,const std::vector<std::wstring>& unplayable) {
+        const auto* next=dx::wallpaperAfter(offered,shown,unplayable);
+        return next?*next:std::wstring();
+    };
+    check(after(L"c:\\A.mp4",{})==L"C:\\b.mp4"&&after(L"C:\\c.jpg",{})==L"C:\\a.mp4","the next one, going round");
+    check(after(L"C:\\a.mp4",{L"c:\\B.mp4"})==L"C:\\c.jpg","past one that cannot be played");
+    check(after(L"C:\\other.jpg",{})==L"C:\\a.mp4"&&after(L"",{L"C:\\a.mp4"})==L"C:\\b.mp4","the first one for another picture");
+    check(after(L"C:\\a.mp4",{L"C:\\b.mp4",L"C:\\c.jpg"}).empty(),"none is left");
+    check(!dx::wallpaperAfter({},L"C:\\a.mp4",{})&&!dx::wallpaperAfter({L"C:\\a.mp4"},L"C:\\a.mp4",{}),"there is no other");
+}
+
 void grid() {
     const dx::TileGrid tiles{394,3,8};
     check(tiles.tileWidth()==126&&tiles.content(0)==0&&tiles.content(3)==tiles.tileHeight(),"rows of three");
@@ -189,6 +202,7 @@ int wmain(int argc,wchar_t** argv) {
     lists();
     inUse();
     trials();
+    nextOne();
     grid();
     losses();
     pictures(argv[1]);

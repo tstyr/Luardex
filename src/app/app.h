@@ -1600,6 +1600,8 @@ private:
     bool wallpaperTold{};       // Windows has told it, so that an empty one is a plain colour.
     std::wstring stoppedVideo;  // Can be started again until another wallpaper is chosen.
     VideoTrial videoTrial;      // The video chosen last, until it plays.
+    std::vector<std::wstring> unplayableVideos; // Since the start. "次の壁紙" passes them over.
+    void endVideoTrial();       // Before the last save: a video nobody has seen play must not be the next start's.
     std::wstring wallpaperNote; // Why the last command came to nothing.
     bool wallpaperNoteWaits{};  // It is still there when the panel opens.
     const std::wstring& wallpaperShown() const;

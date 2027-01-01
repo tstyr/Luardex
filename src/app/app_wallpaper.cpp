@@ -24,16 +24,16 @@ void App::videoClosed() {
         const auto before=videoTrial.refused();
         if(!before){showWallpaper();return;} // It has played before: the file or its drive may come back.
         const auto reason=wallpaper->status();
+        if(!holdsPath(unplayableVideos,cfg.video))unplayableVideos.push_back(cfg.video);
         cfg.video=*before;
-        startVideo(cfg.video);
-        if(!wallpaper->active()){cfg.video.clear();video.clear();}
+        startVideo(cfg.video); // Kept when it cannot be opened now, as at the start: its drive may come back.
         refreshWallpaperTint();
         log(L"Wallpaper choice taken back");
         settingsChanged();
         // The panel tells it, at once or when it is opened next. Nothing is opened from here: this runs inside the
         // message of the video, and a dialog, a menu or another panel may be in use.
         wallpaperNote=reason;
-        wallpaperNoteWaits=true;
+        wallpaperNoteWaits=panel!=Panel::wallpaper;
         showWallpaper();
         return;
     }
@@ -41,6 +41,13 @@ void App::videoClosed() {
     // The periodic check opens it again on the device that comes back.
     if(videoLosses.reopen(ticks()))videoRetries=3;
     else log(L"Wallpaper stays closed; the GPU device was lost too often");
+}
+
+void App::endVideoTrial() {
+    const auto before=videoTrial.refused();
+    if(!before)return;
+    cfg.video=*before;
+    settingsChanged();
 }
 
 void App::startVideo(const std::wstring& path) {
@@ -80,6 +87,9 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
             // The one that was playing goes on: a file that has gone must not cost it.
             if (wallpaper&&!cfg.video.empty()&&cfg.video!=path) startVideo(cfg.video);
             const bool back=wallpaper&&wallpaper->active();
+            std::error_code missing;
+            // Only where it is the file: without a player nothing opens, and that may pass.
+            if ((back||!fs::exists(path,missing))&&!holdsPath(unplayableVideos,path)) unplayableVideos.push_back(path);
             if (!back) {video.clear();videoTrial.end();}
             if (!back&&!cfg.video.empty()) {
                 cfg.video.clear();refreshWallpaperTint();
@@ -223,6 +233,7 @@ void App::policy() {
     if(videoTrial.open()){
         videoTrial.end();
         stoppedVideo.clear();
+        dropPath(unplayableVideos,cfg.video);
         keepInGallery(cfg.gallery,cfg.favorites,cfg.video,false);
         rememberWallpaper(cfg.wallpaperHistory,cfg.video);
         settingsChanged();

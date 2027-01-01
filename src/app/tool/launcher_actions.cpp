@@ -233,11 +233,7 @@ bool App::runPaletteRow(const AppItem& item) {
         break;
     case PaletteCommandId::wallpaperNext:{
         const auto& offered=cfg.favorites.empty()?cfg.gallery:cfg.favorites;
-        if(offered.empty())break;
-        const auto& shown=wallpaperShown();
-        const auto current=std::find_if(offered.begin(),offered.end(),[&](const std::wstring& path){return samePath(path,shown);});
-        const auto next=current==offered.end()||std::next(current)==offered.end()?offered.begin():std::next(current);
-        if(next!=current)showWallpaperPath(*next);
+        if(const auto* next=wallpaperAfter(offered,wallpaperShown(),unplayableVideos))showWallpaperPath(*next);
         break;
     }
     case PaletteCommandId::scene:

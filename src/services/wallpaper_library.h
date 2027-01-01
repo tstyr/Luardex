@@ -76,6 +76,18 @@ private:
     std::wstring before_;
     bool open_{};
 };
+// The one after shown, going round. One that could not be played is passed over, or the way would end before it each
+// time: choosing it leads back to shown. Nothing when there is no other.
+inline const std::wstring* wallpaperAfter(const std::vector<std::wstring>& offered,const std::wstring& shown,
+    const std::vector<std::wstring>& unplayable) {
+    const auto at=std::find_if(offered.begin(),offered.end(),[&](const auto& item){return samePath(item,shown);});
+    const size_t from=at==offered.end()?0:static_cast<size_t>(at-offered.begin())+1;
+    for(size_t step=0;step<offered.size();++step){
+        const auto& item=offered[(from+step)%offered.size()];
+        if(!samePath(item,shown)&&!holdsPath(unplayable,item))return &item;
+    }
+    return nullptr;
+}
 // The order on screen stays while the page is open: what is gone leaves, what is new comes first.
 inline std::vector<std::wstring> settledOrder(const std::vector<std::wstring>& shown,const std::vector<std::wstring>& now) {
     std::vector<std::wstring> order;
