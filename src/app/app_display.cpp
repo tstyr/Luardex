@@ -475,7 +475,8 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     shellHidden=spaceReleased&&recovery.hideTaskbar();
     if (shellHidden) {
         // Hiding the primary taskbar can make Explorer show a secondary taskbar again.
-        if (FindWindowW(L"Shell_SecondaryTrayWnd",nullptr)&&!SetTimer(bar,trayHideCheckTimer,160,nullptr))
+        trayHideChecks=trayHideCheckMost;
+        if (FindWindowW(L"Shell_SecondaryTrayWnd",nullptr)&&!SetTimer(bar,trayHideCheckTimer,trayHideCheckMs,nullptr))
             log(L"Unable to schedule the secondary taskbar check");
     } else {
         trayRestore.begin(false);

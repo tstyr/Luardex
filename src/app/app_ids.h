@@ -161,7 +161,11 @@ inline constexpr int liveButtonBase=1390, activityPill=0, micPill=1, shieldPill=
 inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, trayNext=68;
 inline constexpr UINT_PTR trayPeekTimer=18;
 inline constexpr UINT_PTR trayRestoreTimer=19; // Once, shortly after a taskbar show was requested.
-inline constexpr UINT_PTR trayHideCheckTimer=31; // Once, after Explorer has processed the initial hide.
+inline constexpr UINT_PTR trayHideCheckTimer=31; // While Explorer answers a hide of the taskbar.
+// Explorer shows the secondary taskbar again 50 to 120 ms after the primary one is gone, now and then later. Seen whole,
+// it looks like one in use, which the check of every second leaves alone.
+inline constexpr UINT trayHideCheckMs=160;
+inline constexpr int trayHideCheckMost=10;
 inline constexpr int calendarPrevious=34,calendarNext=35,calendarToday=36;
 inline constexpr int controlWallpaper=23;
 inline constexpr int wallpaperTabFirst=47; // Three of them.
