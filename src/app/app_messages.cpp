@@ -759,6 +759,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return reinterpret_cast<LRESULT>(field?cardBrush:baseBrush);
     }
     case WM_ACTIVATE:
+        if(hwnd==tool&&LOWORD(w)!=WA_INACTIVE)startupMayHaveChanged();
         if(hwnd==tool&&toolType!=Tool::settings&&LOWORD(w)==WA_INACTIVE&&reinterpret_cast<HWND>(l)!=dock)
             PostMessageW(hwnd,dismissApps,0,0);
         break;
@@ -819,7 +820,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             // the settings move them. The settings have their search field up there as well.
             if(toolType==Tool::settings){
                 if(const auto edge=settingsResizeHit(hwnd,position);edge!=HTCLIENT)return edge;
-                if(find){
+                if(find&&setupStep<0){
                     const auto field=settingsEditFrame(find);
                     if(PtInRect(&field,position))break;
                 }
@@ -936,7 +937,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(const auto age=processAge())log(L"Input answered "+std::to_wstring(age->first)+L" ms after the process started; processor time "+
             std::to_wstring(age->second)+L" ms");
         if(firstRunSetup&&initialRoute.empty()&&!showSettings&&!tool&&!exiting&&
-            dataProfile()==DataProfile::product)showTool(Tool::settings);
+            dataProfile()==DataProfile::product)showSetup();
         return 0;
     case healthDue:if(hwnd==bar&&!exiting)reportHealth();return 0;
     case updateNoticeMessage:if(hwnd==bar&&!exiting)updateNoticeEvent(LOWORD(l));return 0;
@@ -947,7 +948,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_EXITSIZEMOVE:
         if(hwnd==tool&&toolType==Tool::settings){
             RECT client{};
-            if(std::exchange(settingsResizing,false)&&GetClientRect(tool,&client)){
+            if(std::exchange(settingsResizing,false)&&setupStep<0&&GetClientRect(tool,&client)){
                 // Only remember a resize the user made. A DPI change can send WM_SIZE before the bar has its new scale.
                 const int unit=std::max(1,p(96));
                 settingsSize={MulDiv(width(client),96,unit),MulDiv(height(client),96,unit)};
@@ -1143,6 +1144,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             releaseLauncherFonts();launcherDpi=0;
             settingsResizing=false;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginPage.editId.clear();
+            setupStep=-1;setupBackButton=setupNextButton=nullptr;startupShown.reset();
             leavePluginSettings(); // Nothing is fetched for a page that is gone.
             pluginPage.filterDraft.reset(); // Opened again, the box shows what is applied.
             KillTimer(bar,settingsPlateTimer);settingsPlate={};settingsHeaderRule=false;
@@ -1174,7 +1176,7 @@ void App::openRoute(unsigned route) {
     const bool launcherRoute=route==routeNumber(L"settings-launcher");
     if(pluginRoute||launcherRoute||(route>=routeNumber(L"settings-general")&&route<=routeNumber(L"settings-about"))){
         page=launcherRoute?launcherPage:pluginRoute?pluginsPage:static_cast<int>(route-routeNumber(L"settings-general"));
-        if(tool&&toolType==Tool::settings&&!toolClosing)buildTool();
+        if(tool&&toolType==Tool::settings&&!toolClosing&&setupStep<0)buildTool();
         else showTool(Tool::settings);
         return;
     }
@@ -1182,6 +1184,7 @@ void App::openRoute(unsigned route) {
     if(route==2){showTool(Tool::search);return;}
     if(route==3){showTool(Tool::apps);return;}
     if(route==11){page=4;showTool(Tool::settings);return;}
+    if(route==routeNumber(L"setup")){showSetup();return;}
     if(route==routeNumber(L"plugin-store")){showPluginStore();return;}
     if(route==routeNumber(L"widgets")){closeTool();toggleRaisedWidgets();return;}
     if(route==routeNumber(L"activity")){

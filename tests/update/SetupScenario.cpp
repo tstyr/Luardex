@@ -6,6 +6,7 @@
 #include "update/files.h"
 #include "update/process_platform.h"
 #include "core/data_profile.h"
+#include "services/startup_entry.h"
 #include <shellapi.h>
 #include <winrt/base.h>
 #include <fstream>
@@ -154,6 +155,26 @@ void installingAndRepairing() {
         CloseHandle(child.hProcess);
     }
     CHECK(code == 7);
+}
+
+// The settings of the application and the installer write one and the same entry for the start after the sign-in.
+void startAtSignIn() {
+    World world("sign-in");
+    CHECK(dx::startupPlace(L"C:\\Luardex.exe", false).name == Places{}.product);
+    CHECK(dx::startupPlace(L"C:\\Luardex.exe", false).registry == Places{}.registry);
+    for (const bool development : {false, true}) {
+        world.places.development = development;
+        auto place = dx::startupPlace(world.root / L"Luardex.exe", development);
+        place.registry = registry;
+        place.name = world.places.product;
+        CHECK(world.put(L"0.1.0", {true, false, true}).outcome == Outcome::ok);
+        CHECK(dx::readStartup(place) == dx::StartupEntry::on);
+        CHECK(dx::writeStartup(place, false) && world.runValue().empty());
+        CHECK(world.put(L"0.1.0").outcome == Outcome::ok && world.runValue().empty()); // A repair keeps what was chosen.
+        CHECK(dx::writeStartup(place, true));
+        CHECK(world.put(L"0.1.0").outcome == Outcome::ok && dx::readStartup(place) == dx::StartupEntry::on);
+        CHECK(world.remove().outcome == Outcome::ok && world.runValue().empty());
+    }
 }
 
 // The commands the installer registers have to be accepted by the programs they start.
@@ -800,6 +821,7 @@ int wmain(int argc, wchar_t** argv) {
     testApp = path(argv[2]).make_preferred();
     launcher = path(argv[3]).make_preferred();
     installingAndRepairing();
+    startAtSignIn();
     developmentProfile();
     updatingOver();
     pendingUpdate();

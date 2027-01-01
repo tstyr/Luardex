@@ -363,7 +363,7 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
         !(SendMessageW(item.hwndItem,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
     const bool disabled=(item.itemState&ODS_DISABLED)!=0;
     const auto tint=disabled?c.quiet:c.text;
-    const bool sample=onSettingsBody&&page==1&&(id==setting+6||id==setting+7);
+    const bool sample=onSettingsBody&&(page==1||setupStep>=0)&&(id==setting+6||id==setting+7);
     const auto background=(onSettingsBody&&!sample)||onStoreBody?c.card:onStore?settingsGround():
         (onBar&&barGlass)||(onDropdown&&dropdownGlass)||(onDock&&dockGlass)?paintKey:isNav?settingsPanel():
         onTool&&toolType==Tool::settings?settingsGround():c.base;
@@ -395,7 +395,10 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     }
     if(onTool&&drawToolChromeButton(paint))return;
     if(isNav){drawSettingsNavButton(paint,selected);return;}
-    if(onSettingsBody){drawSettingsBodyButton(paint);return;}
+    if(onSettingsBody||(onTool&&setupStep>=0&&(item.hwndItem==setupNextButton||item.hwndItem==setupBackButton))){
+        drawSettingsBodyButton(paint);
+        return;
+    }
     if(onDropdown&&id>=detail&&drawPanelButton(paint))return;
     const auto outline=onDropdown?chipEdge():c.line;
     ui::card(dc,cardBox,p(ui::rowRadius),onDropdown?chipColor(isHover||pressed):isHover||pressed||selected?c.hover:c.card,focused?c.focus:outline);

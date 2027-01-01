@@ -19,7 +19,8 @@ target_link_libraries(LuardexSetup PRIVATE LuardexUpdateCore advapi32 comctl32)
 luardex_system_libraries_only(LuardexSetup)
 
 if(BUILD_TESTING)
-  add_executable(SetupScenario ${CMAKE_SOURCE_DIR}/tests/update/SetupScenario.cpp setup.cpp)
+  add_executable(SetupScenario ${CMAKE_SOURCE_DIR}/tests/update/SetupScenario.cpp setup.cpp
+    ${CMAKE_SOURCE_DIR}/src/services/startup_entry.cpp)
   luardex_program(SetupScenario)
   target_link_libraries(SetupScenario PRIVATE LuardexUpdateCore advapi32)
   luardex_use_precompiled(SetupScenario)

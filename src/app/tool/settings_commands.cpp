@@ -118,6 +118,7 @@ void App::settingsCommand(int id,int event) {
     SettingsChange change;
     const bool handled=handleGeneralSettings(id,change)||
         handleSceneSettings(id,change)||
+        handleSetupSettings(id)||
         handleAppearanceSettings(id,change)||
         handleBarSettings(id,change)||
         handleDockSettings(id,change)||
@@ -201,13 +202,6 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         return true;
     case 1:showTool(Tool::search);return true;
     case 2:showTool(Tool::apps);return true;
-    case firstRunKeepTaskbarSetting:case firstRunHideTaskbarSetting:
-        if(!firstRunSetup||safe||(id==firstRunHideTaskbarSetting&&noTaskbar))return true;
-        firstRunSetup=false;
-        cfg.hideTaskbar=id==firstRunHideTaskbarSetting;
-        if(cfg.hideTaskbar)taskbar(true);
-        change.changed=true;
-        break;
     case layoutFirstSetting:{
         std::vector<SettingOption> options;
         for(const auto name:layoutNames)options.push_back({std::wstring(name),static_cast<int>(options.size())});

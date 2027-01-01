@@ -47,7 +47,7 @@ void App::fitStore() {
 
 // A page of the settings, for a button in another window. What is being typed on that page already stays.
 void App::openSettingsPage(int target) {
-    if(!settingsOpen()){
+    if(!settingsOpen()||setupStep>=0){
         page=target;
         showTool(Tool::settings);
         return;
