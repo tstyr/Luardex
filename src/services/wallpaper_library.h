@@ -88,6 +88,16 @@ inline const std::wstring* wallpaperAfter(const std::vector<std::wstring>& offer
     }
     return nullptr;
 }
+// Adds a picture to the favorites or takes it out. False, and nothing changes, when there is no room for it: the
+// settings are read back with no more than that.
+inline bool switchFavorite(std::vector<std::wstring>& favorites,const std::wstring& path) {
+    const std::wstring kept=path;
+    if(dropPath(favorites,kept))return true;
+    if(favorites.size()>=wallpaperGalleryMost)return false;
+    favorites.push_back(kept);
+    return true;
+}
+inline std::wstring favoritesFull() { return L"お気に入りは "+std::to_wstring(wallpaperGalleryMost)+L" 件までです"; }
 // The order on screen stays while the page is open: what is gone leaves, what is new comes first.
 inline std::vector<std::wstring> settledOrder(const std::vector<std::wstring>& shown,const std::vector<std::wstring>& now) {
     std::vector<std::wstring> order;

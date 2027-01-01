@@ -159,8 +159,9 @@ void App::timer(UINT_PTR id) {
         retryTaskbarRestore();refreshRestoreNote();
         break;
     case trayHideCheckTimer:
-        KillTimer(bar,trayHideCheckTimer);
         if(shellHidden&&!trayRestore.pending&&!sessionEnding)recovery.hideTuckedTaskbar(true);
+        else trayHideChecks=0;
+        if(--trayHideChecks<=0)KillTimer(bar,trayHideCheckTimer);
         break;
     case dockSpaceTimer:updateDockSpace();break;
     case mediaTimer:if(panel==Panel::media)updateMediaProgress();break;

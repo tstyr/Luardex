@@ -591,8 +591,10 @@ bool App::handleWallpaperSettings(int id,SettingsChange& change) {
     case 55:{
         auto at=galleryChoice;
         if(at<0||static_cast<size_t>(at)>=galleryDisplayed.size())return true;
-        auto path=galleryDisplayed[at];
-        if(!std::erase(cfg.favorites,path))cfg.favorites.push_back(std::move(path));
+        if(!switchFavorite(cfg.favorites,galleryDisplayed[at])){
+            MessageBoxW(tool,(favoritesFull()+L"。").c_str(),L"お気に入り",MB_OK|MB_ICONINFORMATION);
+            return true;
+        }
         change.changed=true;break;
     }
     case 56:

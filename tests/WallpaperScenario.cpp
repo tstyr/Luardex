@@ -37,6 +37,14 @@ void lists() {
     dx::keepInGallery(gallery,favorites,L"D:\\new.png",true);
     check(gallery.size()==dx::wallpaperGalleryMost&&gallery.front()==L"D:\\new.png","favorites alone do not go beyond the limit");
 
+    Paths stars;
+    for(int i=0;i<200;++i)check(dx::switchFavorite(stars,L"E:\\"+std::to_wstring(i)+L".png")==(i<static_cast<int>(dx::wallpaperGalleryMost)),
+        "favorites are refused beyond the limit");
+    check(stars.size()==dx::wallpaperGalleryMost,"a refused favorite changes nothing");
+    check(dx::switchFavorite(stars,stars[3])&&stars.size()==dx::wallpaperGalleryMost-1&&!dx::holdsPath(stars,L"e:\\3.PNG"),
+        "a full list still lets go of one");
+    check(dx::switchFavorite(stars,L"E:\\new.png")&&stars.back()==L"E:\\new.png","and takes another in its place");
+
     Paths twice{L"a",L"B",L"A",L"b",L"c"};
     dx::dropRepeats(twice);
     check(twice==Paths{L"a",L"B",L"c"},"repeats leave");

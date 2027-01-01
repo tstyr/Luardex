@@ -213,6 +213,7 @@ private:
     TaskbarRestore trayRestore;
     RestoredSpace restoredSpace;
     bool peekAfterRestore{},trayRestoreSoon{};
+    int trayHideChecks{}; // Left of trayHideCheckTimer.
     TaskbarRestore::Status restoreNote{}; // What the recovery page shows.
     WindowTracker tracker;
     Metrics metrics;

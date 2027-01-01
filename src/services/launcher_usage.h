@@ -26,7 +26,14 @@ std::vector<std::wstring> frequentTargets(const std::vector<LauncherUse>& uses, 
 // The apps in the order they were last opened, the latest first.
 std::vector<std::wstring> latestTargets(const std::vector<LauncherUse>& uses);
 
-// An unreadable or damaged file, or a damaged line, is left out. An empty folder reads and writes nothing.
-std::vector<LauncherUse> loadLauncherUsage(const std::filesystem::path& folder);
-bool saveLauncherUsage(const std::filesystem::path& folder, const std::vector<LauncherUse>& uses);
+// What became of the file that was asked for. Neither an unread nor a damaged one may be replaced without a trace.
+enum class LauncherUsageFile {
+    read,    // Read, or there is none yet.
+    unread,  // There, but it could not be opened or read: another program may hold it for now.
+    damaged, // It holds something, and not one line of it is a record.
+};
+// A damaged line is left out. An empty folder reads and writes nothing.
+std::vector<LauncherUse> loadLauncherUsage(const std::filesystem::path& folder, LauncherUsageFile* file = nullptr);
+// backup: what the file held stays beside it as .bak.
+bool saveLauncherUsage(const std::filesystem::path& folder, const std::vector<LauncherUse>& uses, bool backup = false);
 }

@@ -81,13 +81,17 @@ void App::launchGridApp(AppItem item) {
     if(!launchTarget(item.target))return;
     if(item.kind==AppKind::settings||item.kind==AppKind::file){closeTool();return;}
     if(!launcherUi.usesRead&&!safe){
-        launcherUi.uses=loadLauncherUsage(dataPath());
-        launcherUi.usesRead=true;
+        launcherUi.uses=loadLauncherUsage(dataPath(),&launcherUi.usesFile);
+        launcherUi.usesRead=launcherUi.usesFile!=LauncherUsageFile::unread;
     }
     if(item.kind==AppKind::application&&!safe&&reviewAssets.empty()){
         recordLauncherUse(launcherUi.uses,item.target,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
             std::chrono::system_clock::now().time_since_epoch()).count()));
-        if(!saveLauncherUsage(dataPath(),launcherUi.uses))log(L"Could not save the record of opened apps.");
+        // Written over a file that could not be read, this one opening would stand for all of them.
+        if(!launcherUi.usesRead)log(L"The record of opened apps could not be read and was left as it is.");
+        else if(!saveLauncherUsage(dataPath(),launcherUi.uses,launcherUi.usesFile==LauncherUsageFile::damaged))
+            log(L"Could not save the record of opened apps.");
+        else launcherUi.usesFile=LauncherUsageFile::read;
     }
     if(item.kind==AppKind::application){
         std::erase_if(recentApps,[&](const auto& prior){return sameTarget(prior,item.target);});
