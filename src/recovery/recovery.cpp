@@ -239,6 +239,19 @@ void Recovery::hideTuckedTaskbar(bool afterInitialHide) {
         if (needsHide(window) && stillRecorded(tray) && !ShowWindowAsync(window, SW_HIDE) && afterInitialHide)
             log(L"Unable to hide a taskbar again after startup");
     }
+    if (!additionsLeft_) return;
+    std::vector<Tray> late;
+    for (const HWND window : trays()) {
+        if (needsHide(window) && std::none_of(contents.trays.begin(), contents.trays.end(),
+            [&](const Tray& tray) { return reinterpret_cast<HWND>(tray.window) == window; })) late.push_back(stamp(window));
+    }
+    if (late.empty()) return;
+    --additionsLeft_;
+    const bool hidden = addToJournalAndHide(contents.trays, late,
+        [&](const std::string& bytes) { return atomicWrite(path, bytes); },
+        stillRecorded, [this] { return healthy(); },
+        [](const Tray& tray) { return ShowWindowAsync(reinterpret_cast<HWND>(tray.window), SW_HIDE) != FALSE; });
+    log(hidden ? L"A taskbar that appeared late was recorded and hidden" : L"A taskbar that appeared late stays");
 }
 bool Recovery::hideTaskbar() {
     if (!healthy()) return false;
@@ -256,6 +269,7 @@ bool Recovery::hideTaskbar() {
         stillRecorded, [this] { return healthy(); },
         [](const Tray& tray) { return ShowWindowAsync(reinterpret_cast<HWND>(tray.window), SW_HIDE); });
     if (ok) log(L"Taskbar hide requested under guard");
+    additionsLeft_ = ok ? 8 : 0;
     return ok;
 }
 void Recovery::heartbeat() const { if (pulse_) SetEvent(pulse_); }
