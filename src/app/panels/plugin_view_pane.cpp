@@ -173,7 +173,7 @@ void App::trimViewArtwork() {
             [](const ViewPlacement& part){return part.node->type==ViewType::image;});
     };
     for(const auto* pane:{&pluginPane,&debugUi.viewPane})if(pane->window&&shows(pane->layout))return;
-    for(const auto& widget:deskWidgets)
+    for(const auto& widget:widgetUi.deskWidgets)
         if(widget->window&&IsWindowVisible(widget->window)&&shows(widget->layout))return;
     viewArt.clear();
 }
@@ -185,7 +185,7 @@ void App::viewArtworkChanged() {
             if(pane->controls[i]&&pane->layout.parts[i].node->type==ViewType::image)
                 InvalidateRect(pane->controls[i],nullptr,FALSE);
     // All of a widget: where its parts are in pixels depends on the display it is on.
-    for(const auto& widget:deskWidgets)
+    for(const auto& widget:widgetUi.deskWidgets)
         if(widget->window&&std::any_of(widget->layout.parts.begin(),widget->layout.parts.end(),
             [](const ViewPlacement& part){return part.node->type==ViewType::image;}))
             InvalidateRect(widget->window,nullptr,FALSE);
@@ -484,7 +484,7 @@ void App::sendViewEvent(PluginViewPane& pane,ViewEvent event) {
 }
 
 void App::beginFieldComposition(HWND edit) {
-    if(edit==widgetField.edit)widgetField.live.composes();
+    if(edit==widgetUi.field.edit)widgetUi.field.live.composes();
     else if(std::find(pluginPane.controls.begin(),pluginPane.controls.end(),edit)!=pluginPane.controls.end())
         pluginPane.live.composes();
 }

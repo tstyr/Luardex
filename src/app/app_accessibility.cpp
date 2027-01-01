@@ -65,7 +65,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
     // The dots of the launcher on the whole screen: one page each, and the one on screen is selected.
     if(parent==tool&&launcherScreen()&&id>=gridDotId&&id<gridDotId+launcher::dotLimit)
         return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(launcherUi.screenDots.text||id-gridDotId==launcherUi.gridOffset?STATE_SYSTEM_SELECTED:0)};
-    if(widgetPanel&&parent==widgetPanel){
+    if(widgetUi.panel&&parent==widgetUi.panel){
         const bool chosen=GetPropW(control,L"DesktopExtension.SettingSelected")!=nullptr;
         if(id<20)return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(chosen?STATE_SYSTEM_SELECTED:0)};
         if(id>=40&&id<50)return {}; // A field, which has a name of its own.

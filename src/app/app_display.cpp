@@ -64,7 +64,7 @@ void App::material() {
     if(plugins)plugins->setTheme({lightTheme(),contrast,settledAccent()});
     // The widgets of the desktop keep the accent they were made with, so one that ended here is taken from them.
     if(initialized&&ambientBefore!=mediaUi.ambientAccent)updateWidgets();
-    for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
+    for(const auto& widget:widgetUi.deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
     paintKey=lightTheme()?RGB(242,244,247):RGB(36,39,45);
     auto set=[&](HWND surface,BYTE alpha=255) {
         if(!surface)return false;
@@ -144,7 +144,7 @@ bool App::followTopology() {
         saveTopologySnapshot(cfg.topologyProfiles,captureTopology(cfg,before));
         if(!settingsSave.unread.newer)settingsSave.changed(bar);
     }
-    if(topologyNow.empty()||widgetToolbar)return false; // Or the widgets are being arranged for these displays now.
+    if(topologyNow.empty()||widgetUi.toolbar)return false; // Or the widgets are being arranged for these displays now.
     const auto current=captureTopology(cfg,topologyNow);
     auto places=current;
     if(!applyTopologySnapshot(cfg.topologyProfiles,topologyNow,places)){
@@ -492,7 +492,7 @@ void App::reconnect() {
     const auto current=shellSnapshot();
     const auto change=shellChange(explorer,current);
     // A plugin widget has no window, or no desktop behind it, after Explorer went away.
-    if (std::any_of(deskWidgets.begin(),deskWidgets.end(),[](const auto& widget){
+    if (std::any_of(widgetUi.deskWidgets.begin(),widgetUi.deskWidgets.end(),[](const auto& widget){
             return !widget->window||!IsWindow(GetWindow(widget->window,GW_OWNER));
         })) syncDeskWidgets();
     if (change==ShellChange::none) return;

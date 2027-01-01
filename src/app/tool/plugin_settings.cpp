@@ -36,7 +36,7 @@ void App::syncPlugins() {
     }
     plugins->setStops(cfg.pluginStops); // First: a plugin that starts must not be told what was stopped.
     plugins->setEnabled(cfg.plugins);
-    deskPlugins.reset();
+    widgetUi.deskPlugins.reset();
     syncDeskWidgets();
 }
 
@@ -162,12 +162,12 @@ void App::pluginsChanged() {
         [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error&&a.hold==b.hold;});
     // A widget placed without its declaration stays so until the manifests are read again: once its plugin is found.
     const auto declares=[&](const auto& widget){return widget->undeclared&&pluginFoundSince(pluginSeen,next,widget->plugin);};
-    const bool found=std::any_of(deskWidgets.begin(),deskWidgets.end(),declares)||
-        std::any_of(deskBehind.begin(),deskBehind.end(),declares);
+    const bool found=std::any_of(widgetUi.deskWidgets.begin(),widgetUi.deskWidgets.end(),declares)||
+        std::any_of(widgetUi.deskBehind.begin(),widgetUi.deskBehind.end(),declares);
     pluginSeen=std::move(next);
     updatePluginItems();
     updatePluginPanel();
-    if(found){ deskPlugins.reset(); syncDeskWidgets(); } // It updates them as well.
+    if(found){ widgetUi.deskPlugins.reset(); syncDeskWidgets(); } // It updates them as well.
     else updateDeskWidgets();
     refreshPluginSearch();
     quickActionsSeen=pluginQuickActions();
@@ -247,7 +247,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginReload||id==pluginRetry){
         if(id==pluginRetry&&plugins)plugins->retry();
         forgetPluginList(); // Asked for: the folder is read again.
-        deskPlugins.reset();
+        widgetUi.deskPlugins.reset();
         syncDeskWidgets();
         buildTool();
         return true;
@@ -331,7 +331,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             if(placed!=cfg.pluginWidgets.end())placed->settings=
                 pluginSettingsData(**definition,values).GetNamedObject(L"values").Stringify();
             change.changed=true;
-            deskPlugins.reset(); // As above: one read earlier may lack the declaration just used.
+            widgetUi.deskPlugins.reset(); // As above: one read earlier may lack the declaration just used.
         }else{
             if(!savePluginValues(dataPath(),*manifest,values)){
                 MessageBoxW(tool,L"プラグインの設定を保存できませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
@@ -474,7 +474,7 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
                 break;
             }
     }
-    if(change.changed)deskPlugins.reset(); // A widget placed now takes its declaration as it is now.
+    if(change.changed)widgetUi.deskPlugins.reset(); // A widget placed now takes its declaration as it is now.
     return true;
 }
 

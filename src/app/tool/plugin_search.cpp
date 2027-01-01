@@ -14,13 +14,13 @@ void App::readSearchProviders(const std::wstring& typed) {
     if(parsePaletteInput(typed).mode!=PaletteMode::routed)return;
     auto next=builtInPaletteProviders();
     if(plugins){
-        if(!deskPlugins)deskPlugins=discoverPlugins(pluginFolder());
+        if(!widgetUi.deskPlugins)widgetUi.deskPlugins=discoverPlugins(pluginFolder());
         for(const auto& seen:pluginSeen){
             // Include on-demand standby search plugins so @provider hints show them and wake them on demand.
             if(seen.state!=PluginState::running&&!(seen.state==PluginState::idle&&seen.hold==PluginHold::none))continue;
-            const auto found=std::find_if(deskPlugins->begin(),deskPlugins->end(),
+            const auto found=std::find_if(widgetUi.deskPlugins->begin(),widgetUi.deskPlugins->end(),
                 [&](const PluginManifestResult& entry){return entry.manifest&&entry.manifest->id==seen.id;});
-            if(found==deskPlugins->end()||!found->manifest->offers(L"search")||!found->manifest->has(L"launcher:query"))continue;
+            if(found==widgetUi.deskPlugins->end()||!found->manifest->offers(L"search")||!found->manifest->has(L"launcher:query"))continue;
             const auto stopped=pluginStoppedPermissions(cfg.pluginStops,seen.id);
             if(std::find(stopped.begin(),stopped.end(),L"launcher:query")!=stopped.end())continue;
             addPaletteProvider(next,seen.id,seen.name.empty()?found->manifest->name:seen.name);
