@@ -19,7 +19,7 @@
 
 ## 共有状態とイベント
 
-- `app/app.h` は `App` を宣言し、共有のメッセージ・タイマー・コントロール ID は `app_ids.h`、設定の行やパネルのモーションなどの型は `app_types.h` にあります。`main.cpp` は引数を解釈して `App::run` を呼び、起動・終了は `app_lifecycle.cpp`、メッセージの振り分けは `app_messages.cpp` が扱います。設定ペインの HWND・描画・スクロールは `settings_pane.cpp` が扱います。プラグインストアは設定と並ぶ別のウィンドウで、窓の開閉と枠は `store_window.cpp`、行の作成と配置は設定と共通の `settings_pane.cpp` と `settings_layout.*` が扱います。子ウィンドウの一括移動など、ちらつきを抑える補助は `settings_paint.h` にあります。トップバー、Dock、パネル、設定は App の HWND、`cfg`、`snapshot`、`dpi`、画面・作業領域、フォント・ブラシ、素材を共有します。
+- `app/app.h` は `App` を宣言します。画面ごとの状態は、それぞれのフォルダーの `*_state.h`（`tool/launcher_state.h`、`tool/plugin_page_state.h`、`panels/widget_state.h` など）と `panels/desk_widgets.h` に分けています。共有のメッセージ・タイマー・コントロール ID は `app_ids.h`、設定の行やパネルのモーションなどの型は `app_types.h` にあります。`main.cpp` は引数を解釈して `App::run` を呼び、起動・終了は `app_lifecycle.cpp`、メッセージの振り分けは `app_messages.cpp` が扱います。設定ペインの HWND・描画・スクロールは `settings_pane.cpp` が扱います。プラグインストアは設定と並ぶ別のウィンドウで、窓の開閉と枠は `store_window.cpp`、行の作成と配置は設定と共通の `settings_pane.cpp` と `settings_layout.*` が扱います。子ウィンドウの一括移動など、ちらつきを抑える補助は `settings_paint.h` にあります。トップバー、Dock、パネル、設定は App の HWND、`cfg`、`snapshot`、`dpi`、画面・作業領域、フォント・ブラシ、素材を共有します。
 - 設定の行・列、折り返し、各セルの矩形は `settings_layout.*` が計算します。App は既存の DPI・UI 倍率で換算した寸法を渡し、設定ペインや子 HWND、スクロール位置、フォーカス、`SetWindowPos` を引き続き管理します。カラムの境界、空行、入力欄の高さを [計算テスト](../tests/SettingsLayoutScenario.cpp) で確認します。
 - `App::callback` は `GWLP_USERDATA` から App を取り出して `handle` へ渡します。サービス・バックグラウンド処理は `WM_SERVICE` や専用の `WM_APP` メッセージで結果を通知します。ラジオやファイル検索の `AsyncSurface` とアプリ索引は mutex で保護され、終了時に所有 HWND が外れます。ファイル検索は世代で古い応答を判別します。
 - `WM_DISPLAYCHANGE`・`WM_DPICHANGED` で画面情報と配置を再計算します。現行の `display()` の基準は座標原点側のプライマリ画面とバーの DPI です。テーマ変更は素材を更新し、電源・セッション通知や前面ウィンドウの変化は Dock・壁紙のポリシーに伝わります。
