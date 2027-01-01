@@ -377,14 +377,15 @@ SettingsColumn settingsColumn(int left, int right, int margin, int widest) {
     return {left + (right - left - width) / 2, width};
 }
 
-SettingsExtent settingsWindowSize(SettingsExtent saved, SettingsExtent work, const std::function<int(int)>& scale) {
-    const auto fit = [&](int kept, int usual, int least, int room) {
-        const int low = std::max(1, std::min(scale(least), room));
+SettingsExtent settingsWindowSize(SettingsExtent saved, SettingsExtent work, const std::function<int(int)>& scale,
+    SettingsExtent least) {
+    const auto fit = [&](int kept, int usual, int lowest, int room) {
+        const int low = std::max(1, std::min(scale(lowest), room));
         const int high = std::max(low, room - scale(settingsFrame::screenMargin));
         return std::clamp(scale(kept ? kept : usual), low, high);
     };
-    return {fit(saved.width, settingsFrame::width, settingsFrame::minWidth, work.width),
-        fit(saved.height, settingsFrame::height, settingsFrame::minHeight, work.height)};
+    return {fit(saved.width, settingsFrame::width, least.width, work.width),
+        fit(saved.height, settingsFrame::height, least.height, work.height)};
 }
 
 }

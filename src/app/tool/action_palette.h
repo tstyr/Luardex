@@ -138,7 +138,7 @@ inline constexpr std::array<BuiltInPaletteCommand,13> paletteCommands{{
         {L"プライバシー",L"privacy"}},
     {PaletteCommandId::theme,L"theme",L"テーマ",L"ライトとダークを切り替えます",
         {L"テーマ",L"theme"},paletteThemes.data(),paletteThemes.size()},
-    {PaletteCommandId::pluginStore,L"plugin-store",L"プラグインストア",L"設定の「プラグイン」を開きます",
+    {PaletteCommandId::pluginStore,L"plugin-store",L"プラグインストア",L"プラグインストアを開きます",
         {L"プラグインストア",L"store",L"plugin-store",L"プラグイン",L"ストア",L"plugins"}},
     {PaletteCommandId::widgetArrange,L"widget-arrange",L"ウィジェット配置",L"デスクトップのウィジェットを並べ直します",
         {L"ウィジェット配置",L"widgets",L"widget-arrange",L"ウィジェット"}},

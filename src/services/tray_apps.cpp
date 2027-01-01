@@ -562,7 +562,8 @@ void workerLoop(const std::shared_ptr<TrayWorkerState>& state){
             std::lock_guard lock(state->mutex);
             if(state->openOverflowUntil==openUntil&&(opened||ticks()>=openUntil)){
                 state->openOverflowUntil=0;
-                if(opened)state->scan=true;
+                // The time to sleep was chosen before this, so the loop has to look at it once more.
+                if(opened){state->scan=true;SetEvent(state->wake);}
                 if(!opened&&state->generation==generation)state->post(1);
             }else if(!opened)timeout=std::min<DWORD>(timeout,openRetry);
         }

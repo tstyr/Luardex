@@ -50,8 +50,8 @@ bool within(int id,int first,size_t count) { return id>=first&&id<first+static_c
 
 const PluginWidget* App::selectedDeclaration() {
     const auto* widget=selectedWidget();
-    if(!widget||widget->builtIn()||!deskPlugins)return nullptr;
-    for(const auto& found:*deskPlugins)if(found.manifest&&found.manifest->id==widget->plugin)
+    if(!widget||widget->builtIn()||!widgetUi.deskPlugins)return nullptr;
+    for(const auto& found:*widgetUi.deskPlugins)if(found.manifest&&found.manifest->id==widget->plugin)
         return found.manifest->widget(widget->widget);
     return nullptr;
 }
@@ -72,15 +72,15 @@ void App::openWidgetSettings() {
     const auto plugin=widget->plugin,name=widget->widget;
     finishWidgetArrange(true);
     if(plugin.empty())page=weatherPage;
-    else{ page=pluginsPage;gallery.shown=gallery.direct=false;pluginEditId=plugin;pluginEditWidget=name; }
+    else{ page=pluginsPage;pluginPage.editId=plugin;pluginPage.editWidget=name; }
     showTool(Tool::settings);
     if(plugin.empty())return;
     if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
 }
 
 void App::toggleWidgetPanel() {
-    if(!widgetToolbar)return;
-    if(widgetPanel){DestroyWindow(widgetPanel);return;}
+    if(!widgetUi.toolbar)return;
+    if(widgetUi.panel){DestroyWindow(widgetUi.panel);return;}
     static bool classReady=false;
     if(!classReady){
         WNDCLASSW type{};
@@ -92,11 +92,11 @@ void App::toggleWidgetPanel() {
         classReady=true;
     }
     // Owned by the bar: it stays above it and goes with it.
-    widgetPanel=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST,lookPanelClass,uiText(L"ウィジェットの編集").c_str(),
-        WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,widgetToolbar,nullptr,instance(),this);
-    if(!widgetPanel){log(L"Widget panel could not be created");return;}
+    widgetUi.panel=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST,lookPanelClass,uiText(L"ウィジェットの編集").c_str(),
+        WS_POPUP|WS_CLIPCHILDREN,0,0,0,0,widgetUi.toolbar,nullptr,instance(),this);
+    if(!widgetUi.panel){log(L"Widget panel could not be created");return;}
     const auto add=[&](const wchar_t* name,int id,bool first){
-        const auto control=button(widgetPanel,uiText(name).c_str(),id,0,0,0);
+        const auto control=button(widgetUi.panel,uiText(name).c_str(),id,0,0,0);
         if(control&&first)SetWindowLongPtrW(control,GWL_STYLE,GetWindowLongPtrW(control,GWL_STYLE)|WS_GROUP);
     };
     for(size_t i=0;i<tabNames.size();++i)add(tabNames[i],tabFirst+static_cast<int>(i),!i);
@@ -104,7 +104,7 @@ void App::toggleWidgetPanel() {
     for(size_t i=0;i<pluginWidgetChoices;++i)add(L"",givenSizeFirst+static_cast<int>(i),!i);
     for(size_t i=0;i<sizeNames.size();++i)add(sizeNames[i],sizeFirst+static_cast<int>(i),!i);
     const auto field=[&](PanelField which){
-        const auto edit=child(widgetPanel,L"EDIT",L"",fieldFirst+which,0,0,1,1,WS_TABSTOP|WS_GROUP|ES_AUTOHSCROLL|ES_NUMBER);
+        const auto edit=child(widgetUi.panel,L"EDIT",L"",fieldFirst+which,0,0,1,1,WS_TABSTOP|WS_GROUP|ES_AUTOHSCROLL|ES_NUMBER);
         if(!edit){log(L"Widget field could not be created");return;}
         SendMessageW(edit,EM_LIMITTEXT,5,0);
         nameControl(edit,uiText(fieldNames[static_cast<size_t>(which)]));
@@ -122,16 +122,16 @@ void App::toggleWidgetPanel() {
     add(L"複製",panelCopy,true);
     add(L"削除",panelRemove,false);
     updateWidgetPanel();
-    ShowWindow(widgetPanel,SW_SHOW);
-    SetForegroundWindow(widgetPanel);
-    SetFocus(GetDlgItem(widgetPanel,tabFirst+widgetPanelPage));
+    ShowWindow(widgetUi.panel,SW_SHOW);
+    SetForegroundWindow(widgetUi.panel);
+    SetFocus(GetDlgItem(widgetUi.panel,tabFirst+widgetUi.panelPage));
 }
 
 // Beside the work area's edge that is farther from the selected widget. It stays where the user drags it.
 void App::layoutWidgetPanel() {
-    if(!widgetPanel)return;
+    if(!widgetUi.panel)return;
     const int wide=p(panelWide),high=p(panelHigh);
-    RECT now{};GetWindowRect(widgetPanel,&now);
+    RECT now{};GetWindowRect(widgetUi.panel,&now);
     RECT box{now.left,now.top,now.left+wide,now.top+high};
     if(width(now)!=wide||height(now)!=high){
         const RECT& work=screen.rcWork;
@@ -145,10 +145,10 @@ void App::layoutWidgetPanel() {
     }
     MONITORINFO info{sizeof(info)};
     if(GetMonitorInfoW(MonitorFromRect(&box,MONITOR_DEFAULTTONEAREST),&info))box=keepWidgetWithin(info.rcWork,box);
-    SetWindowPos(widgetPanel,nullptr,box.left,box.top,wide,high,SWP_NOZORDER|SWP_NOACTIVATE);
-    crop(widgetPanel,wide,high,p(ui::cardRadius));
+    SetWindowPos(widgetUi.panel,nullptr,box.left,box.top,wide,high,SWP_NOZORDER|SWP_NOACTIVATE);
+    crop(widgetUi.panel,wide,high,p(ui::cardRadius));
     const auto place=[&](int id,int x,int y,int w,int h){
-        const auto control=GetDlgItem(widgetPanel,id);
+        const auto control=GetDlgItem(widgetUi.panel,id);
         if(!control)return;
         SetWindowPos(control,nullptr,p(x),p(y),p(w),p(h),SWP_NOZORDER|SWP_NOACTIVATE);
         SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
@@ -165,7 +165,7 @@ void App::layoutWidgetPanel() {
     for(int i=0;i<static_cast<int>(sizeNames.size());++i)
         place(sizeFirst+i,panelPad+i%2*(sampleWide+sampleGap),sampleTop+i/2*(sampleHigh+sampleGap),sampleWide,sampleHigh);
     const auto* selected=selectedWidget();
-    const auto rows=placeRows(selected&&selected->builtIn(),widgetScreens.size()>1,widgetHasSettings());
+    const auto rows=placeRows(selected&&selected->builtIn(),widgetUi.screens.size()>1,widgetHasSettings());
     row(cornerFirst,cornerNames.size(),rows.size,static_cast<int>(cornerNames.size()));
     row(edgeFirst,edgeNames.size(),rows.edges,3);
     row(panelDisplay,1,rows.display,1);
@@ -176,7 +176,7 @@ void App::layoutWidgetPanel() {
     row(offerFirst,offerLimit,offerTop,1);
     row(panelCopy,2,footerTop,2);
     for(size_t i=0;i<fieldNames.size();++i){
-        const auto edit=GetDlgItem(widgetPanel,fieldFirst+static_cast<int>(i));
+        const auto edit=GetDlgItem(widgetUi.panel,fieldFirst+static_cast<int>(i));
         const RECT line=fieldLine(widgetFieldFace(static_cast<int>(i)));
         if(!edit)continue;
         SetWindowPos(edit,nullptr,line.left,line.top,static_cast<int>(width(line)),static_cast<int>(height(line)),
@@ -188,7 +188,7 @@ void App::layoutWidgetPanel() {
 // Where a field is drawn on the panel; the control is the line inside it.
 RECT App::widgetFieldFace(int which) {
     const auto* selected=selectedWidget();
-    const auto rows=placeRows(selected&&selected->builtIn(),widgetScreens.size()>1,widgetHasSettings());
+    const auto rows=placeRows(selected&&selected->builtIn(),widgetUi.screens.size()>1,widgetHasSettings());
     const int top=which<fieldWide?rows.place:which<fieldOpacity?rows.size:rows.opacity,half=(panelWide-2*panelPad-8)/2;
     // The unit of the opacity stands behind it, where the others have their name in front.
     const int left=which==fieldOpacity?panelPad:panelPad+which%2*(half+8)+fieldCaption;
@@ -196,29 +196,29 @@ RECT App::widgetFieldFace(int which) {
 }
 
 void App::updateWidgetPanel() {
-    if(!widgetPanel)return;
+    if(!widgetUi.panel)return;
     readWidgetScreens();
     layoutWidgetPanel(); // Another widget may have other rows.
     auto* widget=selectedWidget();
     const auto* draft=widget?draftOf(*widget):nullptr;
-    if(!widget)widgetPanelPage=addPage; // The others are about one that is there.
-    const bool looks=widgetPanelPage==looksPage,adding=widgetPanelPage==addPage,builtIn=widget&&widget->builtIn();
+    if(!widget)widgetUi.panelPage=addPage; // The others are about one that is there.
+    const bool looks=widgetUi.panelPage==looksPage,adding=widgetUi.panelPage==addPage,builtIn=widget&&widget->builtIn();
     const HWND focused=GetFocus();
     const auto show=[&](int id,bool visible,bool chosen=false){
-        const auto control=GetDlgItem(widgetPanel,id);
+        const auto control=GetDlgItem(widgetUi.panel,id);
         if(!control)return;
         if(chosen)SetPropW(control,L"DesktopExtension.SettingSelected",reinterpret_cast<HANDLE>(1));
         else RemovePropW(control,L"DesktopExtension.SettingSelected");
-        if(!visible&&control==focused)SetFocus(GetDlgItem(widgetPanel,tabFirst+widgetPanelPage));
+        if(!visible&&control==focused)SetFocus(GetDlgItem(widgetUi.panel,tabFirst+widgetUi.panelPage));
         ShowWindow(control,visible?SW_SHOWNA:SW_HIDE);
     };
     const auto each=[&](int first,size_t count,bool visible,auto chosen){
         for(size_t i=0;i<count;++i)show(first+static_cast<int>(i),visible,visible&&chosen(i));
     };
-    each(tabFirst,tabNames.size(),true,[&](size_t i){return static_cast<int>(i)==widgetPanelPage;});
+    each(tabFirst,tabNames.size(),true,[&](size_t i){return static_cast<int>(i)==widgetUi.panelPage;});
     const auto* offered=looks&&draft?selectedDeclaration():nullptr;
     const auto called=[&](int id,const std::wstring& name){
-        if(const auto control=GetDlgItem(widgetPanel,id);control&&windowText(control)!=name)SetWindowTextW(control,name.c_str());
+        if(const auto control=GetDlgItem(widgetUi.panel,id);control&&windowText(control)!=name)SetWindowTextW(control,name.c_str());
     };
     for(size_t i=0;i<styleNames.size();++i){
         const int id=styleFirst+static_cast<int>(i);
@@ -233,7 +233,7 @@ void App::updateWidgetPanel() {
         show(id,there,there&&offered->sizes[i].width==draft->width&&offered->sizes[i].height==draft->height);
     }
     each(sizeFirst,sizeNames.size(),looks&&draft&&builtIn,[&](size_t i){return static_cast<size_t>(draft->sized())==i;});
-    const bool numbers=widgetPanelPage==placePage&&draft;
+    const bool numbers=widgetUi.panelPage==placePage&&draft;
     each(cornerFirst,cornerNames.size(),numbers&&builtIn,
         [&](size_t i){return draft->automatic&&draft->corner==static_cast<int>(i);});
     each(edgeFirst,edgeNames.size(),numbers,[](size_t){return false;});
@@ -244,21 +244,21 @@ void App::updateWidgetPanel() {
             {draft->x,draft->y,draft->x+draft->width,draft->y+draft->height});
         const LONG values[]{at.left,at.top,at.right-at.left,at.bottom-at.top,std::clamp(draft->opacity,35,100)};
         for(size_t i=0;i<std::size(values);++i){
-            const auto edit=GetDlgItem(widgetPanel,fieldFirst+static_cast<int>(i));
+            const auto edit=GetDlgItem(widgetUi.panel,fieldFirst+static_cast<int>(i));
             const auto text=std::to_wstring(values[i]);
             if(edit&&!SendMessageW(edit,EM_GETMODIFY,0,0)&&windowText(edit)!=text)SetWindowTextW(edit,text.c_str());
         }
-        if(const auto control=GetDlgItem(widgetPanel,panelDisplay);control&&!widgetScreens.empty())
-            SetWindowTextW(control,widgetScreens[widgetScreenOf(*draft)].second.c_str());
-        show(panelDisplay,widgetScreens.size()>1);
+        if(const auto control=GetDlgItem(widgetUi.panel,panelDisplay);control&&!widgetUi.screens.empty())
+            SetWindowTextW(control,widgetUi.screens[widgetScreenOf(*draft)].second.c_str());
+        show(panelDisplay,widgetUi.screens.size()>1);
     }else show(panelDisplay,false);
     const bool stacked=widget&&widget->stack.count>1;
     show(panelStack,numbers&&!stacked);
     each(stackFirst,stackNames.size(),numbers&&stacked,[](size_t){return false;});
     show(panelSettings,numbers&&widgetHasSettings());
     const auto enable=[&](int id,bool usable){
-        const auto control=GetDlgItem(widgetPanel,id);
-        if(control&&!usable&&GetFocus()==control)SetFocus(GetDlgItem(widgetPanel,tabFirst+widgetPanelPage));
+        const auto control=GetDlgItem(widgetUi.panel,id);
+        if(control&&!usable&&GetFocus()==control)SetFocus(GetDlgItem(widgetUi.panel,tabFirst+widgetUi.panelPage));
         if(control)EnableWindow(control,usable);
     };
     enable(panelStack,nearestOther()!=WidgetKey{});
@@ -266,15 +266,15 @@ void App::updateWidgetPanel() {
     for(size_t i=0;i<addNames.size();++i){
         const int id=addFirst+static_cast<int>(i);
         show(id,adding);
-        enable(id,roomy||std::any_of(widgetDraft.begin(),widgetDraft.end(),[&](const WidgetDraft& each){
+        enable(id,roomy||std::any_of(widgetUi.draft.begin(),widgetUi.draft.end(),[&](const WidgetDraft& each){
             return each.plugin.empty()&&!each.visible&&static_cast<size_t>(each.kind)==i;}));
     }
-    widgetOffers=adding?addableWidgets():std::vector<AddableWidget>{};
+    widgetUi.offers=adding?addableWidgets():std::vector<AddableWidget>{};
     for(size_t i=0;i<offerLimit;++i){
         const int id=offerFirst+static_cast<int>(i);
-        const bool offered=i<widgetOffers.size();
-        if(const auto control=offered?GetDlgItem(widgetPanel,id):nullptr;control&&windowText(control)!=widgetOffers[i].name)
-            SetWindowTextW(control,widgetOffers[i].name.c_str());
+        const bool offered=i<widgetUi.offers.size();
+        if(const auto control=offered?GetDlgItem(widgetUi.panel,id):nullptr;control&&windowText(control)!=widgetUi.offers[i].name)
+            SetWindowTextW(control,widgetUi.offers[i].name.c_str());
         show(id,offered);
         enable(id,roomForWidget(false));
     }
@@ -284,15 +284,15 @@ void App::updateWidgetPanel() {
     for(const int i:{fieldX,fieldY})show(fieldFirst+i,numbers);
     for(const int i:{fieldWide,fieldHigh})show(fieldFirst+i,numbers&&!builtIn);
     show(fieldFirst+fieldOpacity,numbers&&builtIn);
-    RedrawWindow(widgetPanel,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+    RedrawWindow(widgetUi.panel,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
 }
 
 // Takes a number that was typed. One that is empty goes back to what it was.
 void App::commitWidgetField(int which,int by) {
-    const auto edit=widgetPanel?GetDlgItem(widgetPanel,fieldFirst+which):nullptr;
+    const auto edit=widgetUi.panel?GetDlgItem(widgetUi.panel,fieldFirst+which):nullptr;
     auto* widget=selectedWidget();
     const auto* draft=widget?draftOf(*widget):nullptr;
-    if(!edit||!draft||!widgetToolbar||(!by&&!SendMessageW(edit,EM_GETMODIFY,0,0)))return;
+    if(!edit||!draft||!widgetUi.toolbar||(!by&&!SendMessageW(edit,EM_GETMODIFY,0,0)))return;
     const auto text=windowText(edit);
     SendMessageW(edit,EM_SETMODIFY,FALSE,0);
     if(!text.empty()){
@@ -305,11 +305,11 @@ void App::commitWidgetField(int which,int by) {
                 {which==fieldX,which==fieldY},run);
         else{
             const RECT size{0,0,which==fieldWide?value:draft->width,which==fieldHigh?value:draft->height};
-            for(const auto& each:deskWidgets)draftOf(*each); // So that both states list every widget.
+            for(const auto& each:widgetUi.deskWidgets)draftOf(*each); // So that both states list every widget.
             const auto before=widgetPlaces();
-            if(!by)widgetHistory.endRun();
+            if(!by)widgetUi.history.endRun();
             arrangeWidgetAt(*widget,std::wstring(draftOf(*widget)->monitor),size,true,true,{which==fieldWide,which==fieldHigh});
-            widgetHistory.record(before,widgetPlaces(),run);
+            widgetUi.history.record(before,widgetPlaces(),run);
         }
     }
     updateWidgetHistoryButtons();
@@ -317,19 +317,19 @@ void App::commitWidgetField(int which,int by) {
 }
 
 void App::commitWidgetFields() {
-    if(widgetPanel)for(size_t i=0;i<fieldNames.size();++i)commitWidgetField(static_cast<int>(i),0);
+    if(widgetUi.panel)for(size_t i=0;i<fieldNames.size();++i)commitWidgetField(static_cast<int>(i),0);
 }
 
 // Moves the widget as one step, to a place in DIP of the work area of a display.
 void App::putWidget(DeskWidget& widget,const std::wstring& path,POINT to,WidgetAxes axes,const std::wstring& run) {
     endWidgetDrags();
-    for(const auto& each:deskWidgets)draftOf(*each); // So that both states list every widget.
+    for(const auto& each:widgetUi.deskWidgets)draftOf(*each); // So that both states list every widget.
     const auto before=widgetPlaces();
-    if(run.empty())widgetHistory.endRun();
+    if(run.empty())widgetUi.history.endRun();
     // Without its display the widget is shown on the primary one, and moved there it is saved there.
     const auto display=widgetDisplay(path,screen.rcWork);
     arrangeWidgetAt(widget,display.found?path:std::wstring{},{to.x,to.y,to.x,to.y},false,true,axes);
-    widgetHistory.record(before,widgetPlaces(),run);
+    widgetUi.history.record(before,widgetPlaces(),run);
     hideWidgetGuides();
 }
 
@@ -369,13 +369,13 @@ void App::readWidgetScreens() {
         else if(!path.empty())read.found.emplace_back(std::move(path),std::move(label));
         return TRUE;
     },reinterpret_cast<LPARAM>(&reading));
-    widgetScreens=std::move(reading.found);
-    widgetHome=std::move(reading.homePath);
+    widgetUi.screens=std::move(reading.found);
+    widgetUi.home=std::move(reading.homePath);
 }
 
 // One whose display is away is shown on that of the bar.
 size_t App::widgetScreenOf(const WidgetDraft& draft) const {
-    for(size_t i=1;i<widgetScreens.size();++i)if(widgetScreens[i].first==draft.monitor&&draft.monitor!=widgetHome)return i;
+    for(size_t i=1;i<widgetUi.screens.size();++i)if(widgetUi.screens[i].first==draft.monitor&&draft.monitor!=widgetUi.home)return i;
     return 0;
 }
 
@@ -384,23 +384,23 @@ void App::moveWidgetToNextDisplay() {
     auto* widget=selectedWidget();
     const auto* draft=widget?draftOf(*widget):nullptr;
     readWidgetScreens();
-    if(!draft||widgetScreens.size()<2)return;
-    const auto next=std::wstring(widgetScreens[(widgetScreenOf(*draft)+1)%widgetScreens.size()].first);
+    if(!draft||widgetUi.screens.size()<2)return;
+    const auto next=std::wstring(widgetUi.screens[(widgetScreenOf(*draft)+1)%widgetUi.screens.size()].first);
     putWidget(*widget,next,{draft->x,draft->y},{});
     updateWidgetHistoryButtons();
 }
 
 // The keys of the panel itself. The arrows go from button to button here; the widget is moved from the bar.
 bool App::widgetPanelKey(const MSG& msg) {
-    if(!widgetPanel||msg.message!=WM_KEYDOWN||(msg.hwnd!=widgetPanel&&!IsChild(widgetPanel,msg.hwnd)))return false;
+    if(!widgetUi.panel||msg.message!=WM_KEYDOWN||(msg.hwnd!=widgetUi.panel&&!IsChild(widgetUi.panel,msg.hwnd)))return false;
     const int field=GetDlgCtrlID(msg.hwnd)-fieldFirst;
-    const bool typing=msg.hwnd!=widgetPanel&&field>=0&&field<static_cast<int>(fieldNames.size());
+    const bool typing=msg.hwnd!=widgetUi.panel&&field>=0&&field<static_cast<int>(fieldNames.size());
     if(msg.wParam==VK_ESCAPE){
         for(size_t i=0;i<fieldNames.size();++i)
-            SendMessageW(GetDlgItem(widgetPanel,fieldFirst+static_cast<int>(i)),EM_SETMODIFY,FALSE,0); // What was typed goes.
+            SendMessageW(GetDlgItem(widgetUi.panel,fieldFirst+static_cast<int>(i)),EM_SETMODIFY,FALSE,0); // What was typed goes.
         toggleWidgetPanel(); // Only this closes: the arranging goes on.
-        SetForegroundWindow(widgetToolbar);
-        SetFocus(GetDlgItem(widgetToolbar,1));
+        SetForegroundWindow(widgetUi.toolbar);
+        SetFocus(GetDlgItem(widgetUi.toolbar,1));
         return true;
     }
     if(typing&&msg.wParam==VK_RETURN){commitWidgetField(field,0);return true;}
@@ -410,7 +410,7 @@ bool App::widgetPanelKey(const MSG& msg) {
     }
     if(typing&&SendMessageW(msg.hwnd,EM_GETMODIFY,0,0)&&msg.wParam!=VK_F6)return false; // Ctrl+Z is of the text.
     if(msg.wParam==VK_RETURN){
-        if(!(HIWORD(msg.lParam)&KF_REPEAT)&&msg.hwnd!=widgetPanel)SendMessageW(msg.hwnd,BM_CLICK,0,0);
+        if(!(HIWORD(msg.lParam)&KF_REPEAT)&&msg.hwnd!=widgetUi.panel)SendMessageW(msg.hwnd,BM_CLICK,0,0);
         return true;
     }
     if((msg.wParam=='Z'||msg.wParam=='Y')&&GetKeyState(VK_CONTROL)<0&&GetKeyState(VK_MENU)>=0){
@@ -418,10 +418,10 @@ bool App::widgetPanelKey(const MSG& msg) {
         return true;
     }
     if(!typing&&widgetArrangeCommand(msg))return true;
-    if(msg.wParam==VK_F6&&!deskWidgets.empty()){
+    if(msg.wParam==VK_F6&&!widgetUi.deskWidgets.empty()){
         endWidgetDrags();
-        widgetHistory.endRun();
-        selectWidget((widgetSelected+1)%deskWidgets.size());
+        widgetUi.history.endRun();
+        selectWidget((widgetUi.selected+1)%widgetUi.deskWidgets.size());
         return true;
     }
     return false;
@@ -482,7 +482,7 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     if(!self)return DefWindowProcW(hwnd,msg,w,l);
     switch(msg){
     case WM_NCDESTROY:
-        if(self->widgetPanel==hwnd)self->widgetPanel=nullptr;
+        if(self->widgetUi.panel==hwnd)self->widgetUi.panel=nullptr;
         break;
     case WM_DESTROY:
         for(size_t i=0;i<fieldNames.size();++i)
@@ -493,7 +493,7 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_COMMAND:{
         const int id=LOWORD(w);
         if(within(id,fieldFirst,fieldNames.size())){
-            if(self->widgetPanel!=hwnd||(HIWORD(w)!=EN_SETFOCUS&&HIWORD(w)!=EN_KILLFOCUS))break;
+            if(self->widgetUi.panel!=hwnd||(HIWORD(w)!=EN_SETFOCUS&&HIWORD(w)!=EN_KILLFOCUS))break;
             if(HIWORD(w)==EN_KILLFOCUS)self->commitWidgetField(id-fieldFirst,0);
             InvalidateRect(hwnd,nullptr,FALSE); // Its edge shows the focus.
             return 0;
@@ -501,7 +501,7 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(HIWORD(w)!=BN_CLICKED)break;
         if(within(id,tabFirst,tabNames.size())){
             self->commitWidgetFields();
-            self->widgetPanelPage=id-tabFirst;
+            self->widgetUi.panelPage=id-tabFirst;
             self->updateWidgetPanel();
             return 0;
         }
@@ -523,8 +523,8 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(id==panelRemove){self->removeWidget();return 0;}
         if(within(id,addFirst,addNames.size())){self->addBuiltInWidget(static_cast<BuiltInWidget>(id-addFirst));return 0;}
         if(within(id,offerFirst,offerLimit)){
-            if(const auto at=static_cast<size_t>(id-offerFirst);at<self->widgetOffers.size()){
-                const auto offer=self->widgetOffers[at]; // The list is made anew while this is under way.
+            if(const auto at=static_cast<size_t>(id-offerFirst);at<self->widgetUi.offers.size()){
+                const auto offer=self->widgetUi.offers[at]; // The list is made anew while this is under way.
                 self->addPluginWidget(offer.plugin,offer.widget);
             }
             return 0;
@@ -570,10 +570,10 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             line(widget?widget->name:self->uiText(L"ウィジェットはまだありません"),14,26,self->bold,c.text);
             const auto caption=[&](const wchar_t* text,int top){line(self->uiText(text),top,captionHigh,self->smallFont,c.quiet);};
             const bool builtIn=widget&&widget->builtIn();
-            if(self->widgetPanelPage==addPage){
+            if(self->widgetUi.panelPage==addPage){
                 caption(L"標準のウィジェット",addTop-captionHigh-2);
                 caption(L"プラグインのウィジェット",offerTop-captionHigh-2);
-                const auto offers=self->widgetOffers.size();
+                const auto offers=self->widgetUi.offers.size();
                 const wchar_t* note=!offers?L"追加できるウィジェットはありません。プラグインは設定で追加できます。":
                     !self->roomForWidget(false)?L"プラグインのウィジェットは 8 個まで置けます。":
                     offers>offerLimit?L"ほかのウィジェットは、設定の「プラグイン」で追加できます。":nullptr;
@@ -582,7 +582,7 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 return;
             }
             if(!widget)return;
-            if(self->widgetPanelPage==looksPage){
+            if(self->widgetUi.panelPage==looksPage){
                 if(!builtIn){
                     const auto* offered=self->selectedDeclaration();
                     int top=contentTop;
@@ -595,7 +595,7 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 caption(L"大きさ",sampleTop-captionHigh-2);
                 return;
             }
-            const auto rows=placeRows(builtIn,self->widgetScreens.size()>1,self->widgetHasSettings());
+            const auto rows=placeRows(builtIn,self->widgetUi.screens.size()>1,self->widgetHasSettings());
             constexpr int above=captionHigh+2;
             caption(L"位置",rows.place-above);
             caption(builtIn?L"隅に並べる":L"大きさ",rows.size-above);

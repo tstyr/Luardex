@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/saved_apps.h"
+#include "app/tool/app_grid_shared.h"
 #include "services/audio_endpoint.h"
 #include <shobjidl.h>
 
@@ -23,6 +24,144 @@ std::wstring launcherDockPath(const AppItem& item) {
 }
 static_assert(paletteScenes.size()==layoutNames.size(),"the scenes of the palette are the layout profiles");
 constexpr int recoveryPage=12; // "互換性・復旧", which has the diagnostics.
+}
+
+void App::openGridItem(size_t at) {
+    if(toolClosing||at>=launcherUi.visibleGrid.size())return;
+    const auto item=launcherUi.visibleGrid[at];
+    if(item.kind==AppKind::folder)openGridFolder(item);
+    else launchGridApp(item);
+}
+
+void App::openGridFolder(const AppItem& item) {
+    const auto current=launcherUi.gridFolders.empty()?std::wstring{}:launcherUi.gridFolders.back().item.target;
+    std::vector<GridFolder> opened{{item}};
+    auto parent=item.group;
+    if(!equal(parent,current)){
+        std::lock_guard lock(index.mutex);
+        while(!parent.empty()&&!equal(parent,current)){
+            const auto found=std::find_if(index.menu.begin(),index.menu.end(),[&](const AppItem& entry){
+                return entry.kind==AppKind::folder&&equal(entry.target,parent);
+            });
+            if(found==index.menu.end())break;
+            opened.push_back({*found});
+            parent=found->group;
+        }
+    }
+    opened.back().parentOffset=launcherUi.gridOffset;
+    opened.back().parentQuery=latestSearch;
+    // The card of the folder grows from its tile; a folder that a search found, from the middle.
+    std::optional<POINT> from;
+    for(size_t slot=0;slot<launcherUi.visibleGrid.size()&&slot<launcherUi.gridButtons.size()&&!appSearch;++slot){
+        RECT tile{};
+        if(!equal(launcherUi.visibleGrid[slot].target,item.target)||!GetWindowRect(launcherUi.gridButtons[slot],&tile))continue;
+        from=POINT{(tile.left+tile.right)/2,(tile.top+tile.bottom)/2};
+        ScreenToClient(tool,&*from);
+    }
+    const bool swap=leaveScreenContent();
+    beginGridFade();
+    for(auto next=opened.rbegin();next!=opened.rend();++next)launcherUi.gridFolders.push_back(std::move(*next));
+    showGridLocation(0,{});
+    if(swap)enterScreenContent(1,ui::motion::folderScale,from,ui::motion::stage);
+}
+
+void App::launchGridApp(AppItem item) {
+    if(toolClosing)return;
+    if(item.kind==AppKind::plugin){
+        // Only the plugin that offered the row is told its id. The app launches nothing for it.
+        const auto* row=searchRow(item.target);
+        if(row&&row->quickAction){
+            // Copied: running it may rebuild the rows. The launcher stays, so that the row can say how it went.
+            const auto plugin=row->plugin,action=row->id;
+            runPluginQuickAction(plugin,action);
+            refreshPluginSearch();
+        }else if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
+        return;
+    }
+    if(!launchTarget(item.target))return;
+    if(item.kind==AppKind::settings||item.kind==AppKind::file){closeTool();return;}
+    if(!launcherUi.usesRead&&!safe){
+        launcherUi.uses=loadLauncherUsage(dataPath());
+        launcherUi.usesRead=true;
+    }
+    if(item.kind==AppKind::application&&!safe&&reviewAssets.empty()){
+        recordLauncherUse(launcherUi.uses,item.target,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count()));
+        if(!saveLauncherUsage(dataPath(),launcherUi.uses))log(L"Could not save the record of opened apps.");
+    }
+    if(item.kind==AppKind::application){
+        std::erase_if(recentApps,[&](const auto& prior){return sameTarget(prior,item.target);});
+        recentApps.insert(recentApps.begin(),std::move(item));
+        if(recentApps.size()>8)recentApps.pop_back();
+    }
+    closeTool();
+}
+
+void App::leaveGridFolder() {
+    if(launcherUi.gridFolders.empty())return;
+    const auto offset=launcherUi.gridFolders.back().parentOffset;
+    auto query=std::move(launcherUi.gridFolders.back().parentQuery);
+    const auto left=launcherUi.gridFolders.back().item.target;
+    const bool swap=leaveScreenContent();
+    beginGridFade();
+    launcherUi.gridFolders.pop_back();
+    showGridLocation(offset,std::move(query));
+    if(!swap)return;
+    // The card goes back to the tile that it came from.
+    std::optional<POINT> to;
+    for(size_t slot=0;slot<launcherUi.visibleGrid.size()&&slot<launcherUi.gridButtons.size()&&!appSearch;++slot){
+        RECT tile{};
+        if(!equal(launcherUi.visibleGrid[slot].target,left)||!GetWindowRect(launcherUi.gridButtons[slot],&tile))continue;
+        to=POINT{(tile.left+tile.right)/2,(tile.top+tile.bottom)/2};
+        ScreenToClient(tool,&*to);
+    }
+    enterScreenContent(ui::motion::folderScale,1,to,ui::motion::stageOut);
+}
+
+void App::launcherCommand(int id) {
+    if(toolClosing)return;
+    if(id==gridBackId){leaveGridFolder();return;}
+    if(id==gridClearId){
+        SetFocus(find);
+        SetWindowTextW(find,L"");
+        KillTimer(bar,searchTimer);
+        fillResults();
+        return;
+    }
+    if(id==gridModeId){
+        cfg.launcherList=!cfg.launcherList;
+        settingsChanged();
+        beginGridFade();
+        launcherUi.gridOffset=0;filterGrid();return;
+    }
+    if(id!=gridOptionsId)return;
+    SurfaceMenu menu(palette().card);
+    if(!menu)return;
+    // One menu holds the order and what to show. The second does not apply inside a folder.
+    constexpr UINT orderId=1,filterId=11;
+    menu.heading(L"並び順");
+    for(size_t i=0;i<orders.size();++i)
+        menu.option(orderId+static_cast<UINT>(i),orders[i],i==static_cast<size_t>(launcherUi.gridOrder));
+    if(launcherUi.gridFolders.empty()){
+        menu.rule();
+        menu.heading(L"表示する項目");
+        for(size_t i=0;i<filters.size();++i)
+            menu.option(filterId+static_cast<UINT>(i),filters[i],i==static_cast<size_t>(launcherUi.gridFilter));
+    }
+    RECT anchor{};GetWindowRect(GetDlgItem(tool,id),&anchor);
+    launcherUi.gridMenuOpen=true;
+    const auto command=static_cast<UINT>(TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTALIGN,
+        anchor.right,anchor.bottom+lp(6),0,tool,nullptr));
+    launcherUi.gridMenuOpen=false;
+    if(!command||!tool||toolType!=Tool::apps)return;
+    if(command>=filterId)launcherUi.gridFilter=static_cast<launcher::Filter>(command-filterId);
+    else launcherUi.gridOrder=static_cast<launcher::Order>(command-orderId);
+    const bool swap=leaveScreenContent();
+    beginGridFade();
+    launcherUi.gridOffset=0;
+    filterGrid();
+    if(swap)enterScreenContent(1,1,std::nullopt,ui::motion::change);
+    InvalidateRect(GetDlgItem(tool,gridOptionsId),nullptr,FALSE);
 }
 
 // Opens a row of the action palette (app/tool/action_palette.h): a provider is written into the box as "@name ",
@@ -119,10 +258,7 @@ bool App::runPaletteRow(const AppItem& item) {
         break;
     }
     case PaletteCommandId::pluginStore:
-        // The installed plugins, from where the gallery is one press away: the list of the gallery is only
-        // fetched when the user turns to it there.
-        page=pluginsPage;
-        showTool(Tool::settings);
+        showPluginStore(); // The launcher goes at once, as for the settings. Where there is no store, they open instead.
         break;
     case PaletteCommandId::widgetArrange:startWidgetArrange();break; // It closes the launcher where it can begin.
     case PaletteCommandId::settings:showTool(Tool::settings);break;
@@ -149,9 +285,9 @@ bool App::contextFile(HWND button,POINT position,AppItem file) {
         GetWindowRect(button,&bounds);
         position={bounds.left,bounds.bottom};
     }
-    gridMenuOpen=true;
+    launcherUi.gridMenuOpen=true;
     const auto command=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
-    gridMenuOpen=false;
+    launcherUi.gridMenuOpen=false;
     if(!tool||toolType==Tool::settings||toolClosing)return true;
     if(command==1)launchGridApp(std::move(file));
     if(command==2&&launchTarget(folder.wstring()))closeTool();
@@ -163,11 +299,11 @@ bool App::contextLauncher(HWND button,POINT position) {
     const auto parent=GetParent(button);
     // While pictures move on the whole screen, the tiles are not the ones that are seen: no menu for them, also
     // from the keyboard. Answered as handled, or the window would be asked once more for its own menu.
-    if(launcherScreen()&&parent==gridViewport&&(pageSlide.active||screenSwap.active)){stopScreenMotion(true);return true;}
+    if(launcherScreen()&&parent==launcherUi.gridViewport&&(launcherUi.pageSlide.active||launcherUi.screenSwap.active)){stopScreenMotion(true);return true;}
     const int id=GetDlgCtrlID(button);
     const AppItem* entry=nullptr;
-    if(parent==gridViewport&&id>=gridItemId&&static_cast<size_t>(id-gridItemId)<visibleGrid.size())
-        entry=&visibleGrid[id-gridItemId];
+    if(parent==launcherUi.gridViewport&&id>=gridItemId&&static_cast<size_t>(id-gridItemId)<launcherUi.visibleGrid.size())
+        entry=&launcherUi.visibleGrid[id-gridItemId];
     else if(button==toolList&&searchVisible()&&!composingLauncherText(find)&&windowText(find)==latestSearch){
         auto row=SendMessageW(toolList,LB_GETCURSEL,0,0);
         if(position.x!=-1||position.y!=-1){
@@ -216,9 +352,9 @@ bool App::contextLauncher(HWND button,POINT position) {
         GetWindowRect(button,&bounds);
         position={bounds.left,bounds.bottom};
     }
-    gridMenuOpen=true;
+    launcherUi.gridMenuOpen=true;
     const auto command=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
-    gridMenuOpen=false;
+    launcherUi.gridMenuOpen=false;
     if(!tool||toolType==Tool::settings||toolClosing)return true;
     if(command==1)launchGridApp(app);
     if(command==4&&canBrowse)launchTarget(parentPath.wstring());
