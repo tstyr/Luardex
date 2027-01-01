@@ -99,6 +99,7 @@ struct IAccPropServices;
 namespace dx {
 bool updaterRunning();                 // Whether any updater is at work, this program's or another.
 const wchar_t* updateChannelName(int channel);
+class ControlMoves;
 class App {
 public:
     Config cfg;
@@ -138,6 +139,7 @@ public:
     ~App();
 private:
     HWND bar{},dropdown{},dock{},dockIndicator{},reservedWindow{},dockReservedWindow{},tool{},preview{},list{},find{},toolList{},slider{},gameEdit{},ruleEdit{},cityEdit{},pluginFilterEdit{};
+    HWND storeWindow{},storeManage{},storeClose{},storeSearchEdit{}; // The store, its header and the box of its page.
     // Room in the work area for the expanded Dock (app/dock/dock_space.h).
     DockState dockPresence{DockState::hidden};
     SettledChange dockSpace;
@@ -159,14 +161,13 @@ private:
     bool refreshAdditionalClocks();
     int additionalClockCount() const;
     void updateCalendarClocks();
-    ui::GlassSurface barSurface,dropdownSurface,dockSurface,toolSurface;
+    ui::GlassSurface barSurface,dropdownSurface,dockSurface,toolSurface,storeSurface;
     // The settings window's previous look, kept above it while it redraws and then faded out or removed.
     ui::Crossfade toolFade;
     unsigned long long toolFadeStart{};
     int toolFadeLength{};
     bool toolFadePending{};
-    RECT toolFadeArea{}; // Empty: the whole window fades. Only the settings limit it.
-    void beginToolFade(int duration);
+    void beginToolFade(int duration,const RECT& area={}); // An empty area is the whole window.
     void startToolFade();
     void animateToolFade();
     void endToolFade();
@@ -333,9 +334,19 @@ private:
     void notePackageWork(std::wstring note);
     std::wstring packageNote() const;
     void packageWorkAnswered();
-    bool packageWorkBusy(); // Tells the user, too.
-    // The list of published plugins on the plugin page (app/tool/plugin_gallery_page.cpp). galleryWork reads the
-    // list and the sizes; a listed plugin is fetched on packageWork and then confirmed like a picked file.
+    bool packageWorkBusy(HWND owner={}); // Tells the user, too: over owner, or else over pluginDialogOwner().
+    // The store and the page of the installed plugins can both be on screen, and either can start what the other
+    // shows as well.
+    bool pluginSettingsOpen() const;  // The settings, on the page of the installed plugins.
+    HWND pluginDialogOwner() const;   // The window that a question or a message about a plugin belongs to.
+    int askPlugin(HWND owner,const std::wstring& text,UINT flags); // A message box that holds both of them.
+    int pluginAsking{};               // How many of those are open.
+    HWND pluginAskOwner{};            // The owner of the question currently open, so raising the held window focuses it.
+    bool fetchFromStore{};            // What is being fetched, or was last, was asked for in the store.
+    bool storeStale{};                // The store still shows the list or the files from before.
+    std::vector<std::wstring> storeShownPlugins; // cfg.plugins as the store last built it.
+    // The list of published plugins, in the store and beside the installed ones (app/tool/plugin_gallery_page.cpp).
+    // galleryWork reads the list and the sizes; a listed plugin is fetched on packageWork and then confirmed like a picked file.
     PluginPackageWork galleryWork;
     bool galleryAvailable() const; // Not in safe mode or a review run.
     bool galleryOffered() const; // And there is a list to show: without it only the installed plugins.
@@ -344,25 +355,62 @@ private:
     void startGalleryList();
     void galleryWorkAnswered();
     void leaveGallery(); // Stops what is being fetched and forgets what was shown.
+    void leaveStore();          // The store closes. What the page of the installed plugins uses stays, if that is open.
+    void leavePluginSettings(); // That page closes, and in turn what the store uses stays.
+    void stopPluginFetch();     // After the state of the gallery has given it up.
     PluginInstalledMap installedPlugins() const;
     PluginInstalledMap installedPlugins(const std::vector<PluginManifestResult>& found) const;
     void keepPluginFocus(int fallback); // After a rebuild that took the pressed button away.
+    void keepStoreFocus(int fallback);  // The same in the store.
     std::wstring pluginSizeLine(const std::wstring& id) const;
     void showPluginSizes(); // Without building the page again.
     std::wstring listedVersion(const std::wstring& id) const;
-    void getListedPlugin(const std::wstring& id,const std::wstring& version);
+    void getListedPlugin(const std::wstring& id,const std::wstring& version,bool fromStore);
     bool handlePluginGallery(int id);
     // A repository that the user names: what its latest release has, and one package of it. Both on packageWork.
     void checkGitHubRelease();
     void getGitHubAsset(size_t at);
-    void startPluginFetch(const std::wstring& what,std::wstring note,std::wstring pill,PluginPackageWork::Work work);
-    HWND pluginSearchBox() const; // The box of the store or of the page for a repository; null on the installed page.
+    void startPluginFetch(const std::wstring& what,std::wstring note,std::wstring pill,PluginPackageWork::Work work,
+        bool fromStore);
+    HWND pluginSearchBox() const; // The box of the store: its search, or the one for a repository.
     void pluginFilesChanged();
     void refreshPluginPage();
-    void rebuildPluginPage(); // The gallery keeps its search box; elsewhere the whole window is built.
-    void showGalleryNotice(); // Only what the page says about the list.
+    void showGalleryNotice(); // Only what the store says about the list.
     bool settingsOpen() const; // On screen and not leaving it.
     void closePluginEditor(const std::wstring& id);
+    // The window of the plugin store (app/tool/store_window.cpp). It is one of its own, beside the settings, and its
+    // page is made of the same rows.
+    enum class StoreTab { catalog, direct }; // The list, or a repository that the user names.
+    StoreTab storeTab{StoreTab::catalog};
+    SettingsPane storeBody;
+    std::vector<SettingsRow> storeRows;
+    SIZE storeSize{}; // In DIPs, once the user has resized it.
+    bool storeResizing{},storeBuilding{},storeHeaderRule{};
+    // Arriving or leaving, as toolStart, toolClosing and toolAlphaFrom for the settings.
+    ULONGLONG storeStart{};
+    bool storeClosing{};
+    BYTE storeAlphaFrom{};
+    BYTE storeAlpha() const;
+    bool storeOpen() const; // On screen and not leaving it.
+    void showPluginStore(); // Without a list to show, the installed plugins in the settings instead.
+    void closeStore();
+    void storeDestroyed();
+    void animateStore();
+    RECT storePlacement() const;
+    void fitStore();
+    bool buildStore();           // The controls of a new window.
+    void buildStorePage();       // The rows of its page (app/tool/settings_pane.cpp).
+    void rebuildStore(int slideFrom=-1,bool keepScroll=false); // Around its box. slideFrom: the tab from which the selection slides.
+    void refreshStoreWindow();   // As refreshPluginPage().
+    void remakeStore();          // After the fonts, the scale or the language have changed.
+    void showStoreTab(StoreTab tab);
+    void syncStoreTab();         // Tells the state of the gallery what the window shows.
+    void layoutStoreWindow();
+    void updateStoreHeaderRule();
+    void drawStoreWindow(HDC dc,RECT rect);
+    void storeCommand(int id,int event);
+    bool handleStoreInput(const MSG& msg);
+    std::optional<LRESULT> storeMessage(UINT msg,WPARAM w,LPARAM l); // None: as for any window.
     void syncPlugins();
     void sendPluginMedia();
     void sendPluginPower();   // For events:power, at start and when Windows reports a change.
@@ -676,15 +724,23 @@ private:
     bool settingsLayout{}, settingsBuilding{}, systemLight{true};
     bool settingsHeaderRule{}; // The page is scrolled, so a line divides it from the header.
     // The plate behind the selected page of the sidebar, and its way there from the one before.
-    struct SettingsPlate {int page{-1}; double from{}; int to{}; ULONGLONG start{}; bool waiting{};} settingsPlate;
+    struct SettingsPlate {int page{-1}; double from{}; int to{}; ULONGLONG start{}; bool waiting{};
+        double drawn{};} settingsPlate; // drawn: where the last picture of the list has it.
     double settingsPlateTop() const;
     int settingsNavWidth() const;
     void moveSettingsPlate(int top);
+    void redrawSettingsPlate(double from,double to); // The rows between two of its places.
     void startSettingsPlate(); // Once the new page can be seen.
     void animateSettingsPlate();
     void drawSettingsPlate(HDC dc,RECT row) const;
     void updateSettingsHeaderRule();
-    void layoutSettings();
+    void layoutSettings(bool resized=false);
+    void paintSettings(HWND window,bool now=true);
+    RECT settingsPageArea() const; // Header and page: all but the list of pages, in the window.
+    // Places the rows of a page in its pane; left and content: its column there.
+    void layoutPaneRows(SettingsPane& pane,std::vector<SettingsRow>& rows,int left,int content,const RECT& mainArea);
+    void placeSettingsEdit(ControlMoves& moves,HWND control,const RECT& face,int leftPadding) const;
+    const SettingsPane* pagePane(HWND window) const; // The page of the settings or of the store; null for another.
     void updateWeatherSettings();
     void themeSettingsList(HWND list) const;
     void openSettingChoices(int id,std::vector<SettingOption> options,int selected);
@@ -1163,13 +1219,15 @@ private:
     COLORREF settingsPanel() const;
     COLORREF settingsInset(COLORREF under,double strength=1) const;
     void drawSettingsTile(HDC dc,RECT area,int page,int radius,int glyph,std::optional<Glyph> sign={}) const;
-    bool settingsSearchBox(HWND edit) const; // Drawn as a search: the one of the window and those of the plugin page.
+    void drawSettingsHeaderIcon(HDC dc,RECT area,Glyph glyph) const;
+    bool settingsSearchBox(HWND edit) const; // Drawn as a search: the one of the settings and those for plugins.
     // What is under a control of the page: the card, the large card of the store, or the page itself.
     COLORREF settingsUnder(HWND control) const;
-    void drawSettingsHero(HDC dc,RECT area) const;
+    void drawSettingsHero(HDC dc,RECT area,int tile) const;
     void paintSettingsUnder(HDC dc,HWND control,const RECT& client) const;
     void drawSettingsSlider(HDC dc,const RECT& area,RECT track,double share,bool enabled) const;
     bool drawToolChromeButton(const ButtonPaint& paint);
+    void drawStoreChromeButton(const ButtonPaint& paint);
     // app_accessibility.cpp: what WM_GETOBJECT is answered with.
     std::optional<LRESULT> answerAutomation(HWND window,WPARAM w,LPARAM l);
     AccessibleTraits accessibleTraits(HWND control) const;
@@ -1438,14 +1496,18 @@ private:
     void drawArtwork(HDC dc,RECT r);
     static void drawArtwork(HDC dc,RECT r,Gdiplus::Bitmap& image);
     void showTool(Tool type);
+    void openSettingsPage(int target); // An open window stays where it is.
     void dropTool();
     // Where a window of this kind opens, for the present scale and work area.
     RECT toolPlacement(Tool type,const RECT& work) const;
     RECT settingsRoom(HWND window) const;
     void fitSettings();
     std::optional<RECT> launcherRoom() const;
-    void buildTool();
+    // The settings keep their search box and list of pages, unless fullRebuild says that those are new as well.
+    void buildTool(bool fullRebuild=false);
     void buildSettings();
+    void fillSettingsPage(HWND kept=nullptr);
+    void replaceSettingsPage(HWND kept=nullptr);
     bool settingsMotion() const;
     void settingsCommand(int id,int event);
     struct SettingsChange {

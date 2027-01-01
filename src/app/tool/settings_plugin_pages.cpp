@@ -100,7 +100,7 @@ void App::SettingsPageBuilder::pluginDetail(const std::wstring& id,const PluginM
 // While a listed plugin is fetched; nothing otherwise. Its own ids: what notePackageWork says later is not
 // written here.
 void App::SettingsPageBuilder::fetchProgress() {
-    const auto [doing,hint]=pluginGalleryProgress(app.pluginPage.gallery.fetch,app.packageNote());
+    const auto [doing,hint]=pluginGalleryProgress(app.pluginPage.gallery.fetch,app.packageNote(),app.fetchFromStore);
     if(doing.empty())return;
     const auto first=label(doing,SettingsText::body,setting+galleryProgress);
     add(Kind::text,{first,label(hint,SettingsText::note,setting+galleryProgressHint)});
@@ -127,7 +127,7 @@ void App::SettingsPageBuilder::pluginGallery() {
         command(L"パッケージから追加",L"導入済みを開く",galleryToInstalled);
     if(!published||published->plugins.empty())return;
     card();
-    const auto field=app.pluginFilterEdit=edit(view.query,galleryQueryField);
+    const auto field=filterEdit=edit(view.query,galleryQueryField);
     SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(app.uiText(L"名前、作者、タグの一部").c_str()));
     if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
     nameControl(field,L"公開プラグインを検索");
@@ -141,7 +141,7 @@ void App::SettingsPageBuilder::pluginGallery() {
     for(auto& each:shown.rows)each=pluginStoreRow(std::move(each));
     view.page=shown.page;
     const auto tier=pluginGalleryTier();
-    const bool free=!view.fetch.busy()&&!view.fetch.getting(); // Nothing can be got while something is.
+    const bool free=!view.fetch.busy()&&!view.fetch.getting()&&app.pluginPage.packageChanging.empty(); // Nothing can be got while something is.
     bool newerApp=false; // One of the rows needs a newer Luardex.
     if(!shown.total){
         card();
@@ -207,6 +207,8 @@ void App::SettingsPageBuilder::storeCard(const PluginGalleryRow& each,bool large
     if(!shown.label.empty())controls.push_back(primaryButton(shown.label,galleryGet+number,shown.ready));
     controls.push_back(commandButton(open?L"閉じる":L"詳細",galleryOpen+number));
     add(large?Kind::hero:Kind::store,std::move(controls),!large);
+    if(app.pluginPage.packageChanging==plugin.id)
+        add(Kind::text,{label(app.packageNote(),SettingsText::note,setting+pluginChangingNote)});
     view.rows.push_back(plugin.id);
     if(!open)return;
     for(const auto& [name,what]:pluginStoreDetail(each,tier))text(name,what);
@@ -228,7 +230,7 @@ void App::SettingsPageBuilder::pluginFromGitHub() {
     const auto tier=pluginTrustTierLabel(PluginTrustTier::githubDirect);
     card();
     text(L"GitHub のリポジトリ",L"公開リポジトリのリリースにある .luardex-plugin を、内容を確認してから導入します。");
-    const auto field=app.pluginFilterEdit=edit(view.repository,githubField);
+    const auto field=filterEdit=edit(view.repository,githubField);
     SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"owner/repo か https://github.com/owner/repo"));
     if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
     nameControl(field,app.uiText(L"GitHub のリポジトリ"));
@@ -262,38 +264,38 @@ void App::SettingsPageBuilder::pluginFromGitHub() {
     footnote(L"ダウンロードしただけでは導入も有効化もしません。内容を確認する画面を表示します。");
 }
 
+// The page of the store: its two views in one track, and under it the one that is chosen.
+void App::SettingsPageBuilder::store() {
+    auto& view=app.pluginPage.gallery;
+    view.rows.clear();
+    const bool direct=app.storeTab==StoreTab::direct;
+    segments(L"表示",{selected(L"ストア",pluginViewGallery,!direct),selected(L"GitHubから導入",pluginViewDirect,direct)});
+    // Away from this thread. Nothing is asked for a repository before a button is pressed.
+    if(const auto wanted=view.wanted();wanted!=PluginGalleryFetch::List::none)app.requestGalleryList(wanted);
+    if(direct)pluginFromGitHub();
+    else pluginGallery();
+}
+
 void App::SettingsPageBuilder::plugins() {
     group(L"プラグイン");
+    if(app.galleryOffered()){
+        command(L"プラグインストア",L"ストアを開く",openPluginStoreSetting);
+        footnote(L"公開プラグインの検索や GitHub リポジトリからの導入は、専用のストアウィンドウで行えます。");
+    }
     text(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",{},0,0,
         SettingsText::note);
     app.pluginPage.rows.clear();
     app.pluginPage.rowListed.clear();
     app.pluginPage.permissionRows.clear();
     app.pluginPage.widgetRows.clear();
-    app.pluginPage.gallery.rows.clear();
     if(app.safe){
         text(L"セーフモードではプラグインを起動しません。");
         return;
     }
     text(std::to_wstring(pluginMaxStandby)+L" 個まで有効にできます。同時に動くのは "+std::to_wstring(pluginMaxRunning)+
         L" 個までで、残りは必要になるまで CPU を使わずに待機します。",{},0,0,SettingsText::note);
-    if(app.galleryAvailable()){
-        // Without a list to show there is only the installed page.
-        if(app.galleryOffered())segments(L"表示",{selected(L"導入済み",pluginViewInstalled,app.pluginPage.gallery.installedShown()),
-            selected(L"ストア",pluginViewGallery,app.pluginPage.gallery.shown),
-            selected(L"GitHubから導入",pluginViewDirect,app.pluginPage.gallery.direct)});
-        // Away from this thread: the sizes and the kept list for the installed page, a new list for the gallery.
-        if(const auto wanted=app.pluginPage.gallery.wanted();wanted!=PluginGalleryFetch::List::none)
-            app.requestGalleryList(wanted);
-        if(app.pluginPage.gallery.shown){
-            pluginGallery();
-            return;
-        }
-        if(app.pluginPage.gallery.direct){
-            pluginFromGitHub();
-            return;
-        }
-    }
+    // Away from this thread: the sizes and the kept list. Not wanted(), which is for what the store shows.
+    if(!app.pluginPage.gallery.sized&&!app.pluginPage.gallery.fetch.busy())app.requestGalleryList(PluginGalleryFetch::List::disk);
     const auto* published=app.pluginPage.gallery.list&&app.pluginPage.gallery.list->index?&*app.pluginPage.gallery.list->index:nullptr;
     const auto publishedPlugin=[&](const std::wstring& id)->const RegistryPlugin* {
         if(published)for(const auto& plugin:published->plugins)if(plugin.id==id)return &plugin;
@@ -313,7 +315,7 @@ void App::SettingsPageBuilder::plugins() {
         return app.pluginPage.filter.empty()||matchesSearch(name,app.pluginPage.filter)||matchesSearch(id,app.pluginPage.filter);
     };
     if(!found.empty()||!app.pluginPage.filter.empty()){
-        const auto field=app.pluginFilterEdit=
+        const auto field=filterEdit=
             edit(app.pluginPage.filterDraft.value_or(app.pluginPage.filter),pluginFilterField);
         SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
         if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));

@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/tool/settings_choices.h"
 #include "app/tool/settings_pane.h"
+#include "app/tool/settings_paint.h"
 // The list of choices that opens over a page of the settings.
 
 namespace dx {
@@ -214,24 +215,26 @@ LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,U
     case WM_DRAWITEM:{
         const auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(l);
         if(item.hwndItem!=popup.list||item.itemID>=popup.options.size())break;
-        const int index=static_cast<int>(item.itemID);
-        const bool checked=index==popup.selected;
-        const bool active=(item.itemState&ODS_SELECTED)!=0;
-        auto row=item.rcItem;
-        ui::fill(item.hDC,row,face);
-        InflateRect(&row,0,-app.p(1));
-        if(checked||active||index==popup.hovered){
-            const auto fill=checked?ui::mix(c.hover,c.accent,.14):c.hover;
-            ui::card(item.hDC,row,app.p(ui::innerRadius(ui::groupRadius,choicePadding)),fill,active&&(item.itemState&ODS_FOCUS)?c.focus:CLR_INVALID);
-        }
-        const int size=app.p(13);
-        // The load row is an action, so it reads like one instead of like a face.
-        const bool action=popup.options[index].value==loadFontsOption&&
-            GetDlgCtrlID(popup.anchor)-setting==appearanceFontChoice;
-        if(checked||action)ui::icon(item.hDC,action?Glyph::chevron:Glyph::check,
-            symbolAt(row.right-app.p(20),row.top+(height(row)-size)/2,size),action?c.quiet:c.accent);
-        surfaceText(item.hDC,popup.options[index].label,
-            {row.left+app.p(7),row.top,row.right-app.p(23),row.bottom},app.smallFont,action?c.accent:c.text);
+        bufferedPaint(item.hDC,item.rcItem,[&](HDC out){
+            const int index=static_cast<int>(item.itemID);
+            const bool checked=index==popup.selected;
+            const bool active=(item.itemState&ODS_SELECTED)!=0;
+            auto row=item.rcItem;
+            ui::fill(out,row,face);
+            InflateRect(&row,0,-app.p(1));
+            if(checked||active||index==popup.hovered){
+                const auto fill=checked?ui::mix(c.hover,c.accent,.14):c.hover;
+                ui::card(out,row,app.p(ui::innerRadius(ui::groupRadius,choicePadding)),fill,active&&(item.itemState&ODS_FOCUS)?c.focus:CLR_INVALID);
+            }
+            const int size=app.p(13);
+            // The load row is an action, so it reads like one instead of like a face.
+            const bool action=popup.options[index].value==loadFontsOption&&
+                GetDlgCtrlID(popup.anchor)-setting==appearanceFontChoice;
+            if(checked||action)ui::icon(out,action?Glyph::chevron:Glyph::check,
+                symbolAt(row.right-app.p(20),row.top+(height(row)-size)/2,size),action?c.quiet:c.accent);
+            surfaceText(out,popup.options[index].label,
+                {row.left+app.p(7),row.top,row.right-app.p(23),row.bottom},app.smallFont,action?c.accent:c.text);
+        });
         return TRUE;
     }
     case WM_NCDESTROY:
@@ -245,6 +248,7 @@ LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,U
 LRESULT CALLBACK App::settingsChoiceList(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
     auto& popup=app.settingsChoicePopup;
+    if(msg==WM_ERASEBKGND){eraseBelowRows(hwnd,reinterpret_cast<HDC>(w));return 1;}
     if(msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE){
         const auto item=msg==WM_MOUSEMOVE?SendMessageW(hwnd,LB_ITEMFROMPOINT,0,l):MAKELRESULT(0,1);
         const int hovered=HIWORD(item)?-1:LOWORD(item);

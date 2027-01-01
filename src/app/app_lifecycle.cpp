@@ -228,10 +228,11 @@ void App::shutdown() {
     if(!galleryWork.finish(left()))log(L"Plugin list work did not end in time");
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
-    barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
+    barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();storeSurface.reset();
     settingsSave.flush(bar,cfg); // Once more if another program held the file above.
     closeDebugWindows();
     if(tool)DestroyWindow(tool);
+    if(storeWindow)DestroyWindow(storeWindow);
     if(dropdown)DestroyWindow(dropdown);
     dropdownAccessibility.Reset();
     if(preview)DestroyWindow(preview); // Also destroys the owned thumbnail window.
@@ -414,6 +415,7 @@ bool App::handleInput(const MSG& msg) {
     if(widgetArrangeKey(msg))return true;
     if(watchDebugSequence(msg))return true;
     if(handleSettingsInput(msg))return true;
+    if(handleStoreInput(msg))return true;
     if(handleScreenInput(msg))return true;
     if(msg.message==WM_LBUTTONDOWN&&toolType!=Tool::settings&&searchVisible()&&toolList&&msg.hwnd==toolList){
         const auto item=SendMessageW(toolList,LB_ITEMFROMPOINT,0,msg.lParam);
@@ -444,13 +446,13 @@ bool App::handleInput(const MSG& msg) {
             }
         }
         if(handleWeatherKey(msg)||wallpaperKey(msg)||mixerKey(msg)||listKey(msg)||noticeKey(msg))return true;
-        // Enter in the box that searches or filters the plugins. One that commits composed words is left to the
+        // Enter in the box that filters the plugins. One that commits composed words is left to the
         // input method.
         if(inTool&&msg.wParam==VK_RETURN&&msg.hwnd==pluginFilterEdit&&!composingLauncherText(msg.hwnd)){
             if(!(msg.lParam&(1LL<<30))){
-                settingsCommand(pluginPage.gallery.shown?galleryQueryApply:pluginPage.gallery.direct?githubCheck:pluginFilterApply,BN_CLICKED);
-                // The filter of the installed plugins is a new box after this: the caret goes on at its end.
-                if(pluginPage.gallery.installedShown()&&pluginFilterEdit&&GetFocus()==pluginFilterEdit){
+                settingsCommand(pluginFilterApply,BN_CLICKED);
+                // It is a new box after this: the caret goes on at its end.
+                if(pluginFilterEdit&&GetFocus()==pluginFilterEdit){
                     const auto end=GetWindowTextLengthW(pluginFilterEdit);
                     SendMessageW(pluginFilterEdit,EM_SETSEL,end,end);
                 }
@@ -475,7 +477,7 @@ bool App::handleInput(const MSG& msg) {
 }
 
 int App::run() {
-    for(const auto cls:{barClass,dropdownClass,dockClass,dockIndicatorClass,panelClass,reserveClass,previewClass,tipClass,launcherViewportClass,settingsPaneClass}){
+    for(const auto cls:{barClass,dropdownClass,dockClass,dockIndicatorClass,panelClass,reserveClass,previewClass,tipClass,launcherViewportClass,settingsPaneClass,storeClass}){
         WNDCLASSW c{};c.hInstance=instance();c.lpszClassName=cls;c.lpfnWndProc=callback;
         c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hIcon=LoadIconW(instance(),MAKEINTRESOURCEW(101));
         if(!RegisterClassW(&c))return 2;
@@ -512,6 +514,17 @@ int App::run() {
                     const auto focused=GetFocus();
                     if(focused!=previousFocus)ensureSettingVisible(focused);
                 }
+                continue;
+            }
+        }
+        if(storeWindow&&(msg.hwnd==storeWindow||IsChild(storeWindow,msg.hwnd))){
+            // As above: the keys that end a composition are the input method's.
+            const auto previousFocus=GetFocus();
+            const bool imeEditKey=msg.message==WM_KEYDOWN&&msg.hwnd==storeSearchEdit&&
+                (msg.wParam==VK_ESCAPE||msg.wParam==VK_RETURN)&&composingLauncherText(msg.hwnd);
+            if(!imeEditKey&&IsDialogMessageW(storeWindow,&msg)){
+                const auto focused=GetFocus();
+                if(focused!=previousFocus)ensureSettingVisible(focused);
                 continue;
             }
         }

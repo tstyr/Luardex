@@ -306,6 +306,69 @@ void order() {
     CHECK(left.leave().get&&left.fetch.cancelling()&&left.fetching==L"qa.sample");
 }
 
+// The store and the page of the installed plugins are windows of their own: one closes, the other goes on.
+void bothOpen() {
+    using List=PluginGalleryFetch::List;
+    PluginGalleryFetch fetch;
+    CHECK(!fetch.dropServer()&&!fetch.dropGet());
+    // A count of the sizes is for the installed plugins, so that the store does not end it.
+    fetch.want(List::disk);
+    CHECK(fetch.start()==List::disk&&!fetch.dropServer()&&fetch.busy()&&fetch.listDone());
+    // Only waiting: there is nothing to stop, and it is not begun.
+    fetch.want(List::disk);
+    CHECK(fetch.start()==List::disk);
+    fetch.want(List::server);
+    CHECK(!fetch.dropServer()&&!fetch.loading()&&fetch.busy()&&fetch.listDone()&&fetch.start()==List::none);
+    // Running: told to stop once, and what it brings is dropped.
+    fetch.want(List::server);
+    CHECK(fetch.start()==List::server&&fetch.dropServer()&&!fetch.dropServer()&&!fetch.busy()&&fetch.reading());
+    fetch.want(List::disk);
+    CHECK(!fetch.listDone()&&fetch.start()==List::disk&&fetch.listDone());
+    CHECK(fetch.startGet()&&fetch.dropGet()&&!fetch.dropGet()&&fetch.cancelling()&&!fetch.getDone());
+
+    // The store closes over the installed plugins: the list and the sizes stay, what was looked at does not.
+    PluginGalleryState state;
+    const auto opened=[&]{
+        state.shown=true;
+        state.query=L"q";
+        state.category=L"media";
+        state.detail=L"qa.sample";
+        state.page=2;
+        state.rows={L"qa.sample"};
+        state.repository=L"owner/repo";
+        state.release=GitHubInspection{};
+        state.checkWaiting=true;
+        state.list=loaded(1);
+        state.asked=state.sized=true;
+        state.sizes[L"qa.sample"]={};
+    };
+    const auto forgotten=[&]{
+        return state.installedShown()&&state.query.empty()&&state.category.empty()&&state.detail.empty()&&!state.page&&
+            state.rows.empty()&&state.repository.empty()&&!state.release&&!state.checkWaiting&&
+            state.list&&state.asked&&state.sized&&state.sizes.size()==1;
+    };
+    opened();
+    CHECK(state.fetch.startGet());
+    state.fetching=L"qa.other";
+    auto stop=state.leaveStore(false); // Asked for on the page of the installed plugins.
+    CHECK(!stop.list&&!stop.get&&forgotten()&&!state.fetch.cancelling()&&state.fetching==L"qa.other");
+    opened();
+    stop=state.leaveStore(true);
+    CHECK(!stop.list&&stop.get&&forgotten()&&state.fetch.cancelling()&&!state.fetch.getDone());
+    opened();
+    state.fetch.want(List::server);
+    CHECK(state.fetch.start()==List::server);
+    stop=state.leaveStore(true);
+    CHECK(stop.list&&!stop.get&&forgotten()&&!state.fetch.listDone());
+
+    // Whichever window it was started from is the one whose closing ends it.
+    CHECK(fetch.startGet());
+    CHECK(has(pluginGalleryProgress(fetch,L"note",true).second,L"ストアを閉じると中止します"));
+    CHECK(has(pluginGalleryProgress(fetch,L"note",false).second,L"設定を閉じるか"));
+    fetch.dropGet();
+    CHECK(pluginGalleryProgress(fetch,L"note",true)==pluginGalleryProgress(fetch,L"note",false));
+}
+
 void sizes(const fs::path& work) {
     const auto plugins=work/L"sizes";
     fs::remove_all(plugins);
@@ -711,6 +774,7 @@ int wmain(int count,wchar_t** arguments) {
     paging();
     refresh();
     order();
+    bothOpen();
     sizes(work);
     cards();
     store(work);

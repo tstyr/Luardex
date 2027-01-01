@@ -26,7 +26,7 @@ HWND App::SettingsPageBuilder::action(std::wstring_view text,int id) {
 
 // height: the least height in DIPs, 0 for the usual one.
 void App::SettingsPageBuilder::add(Kind columns,std::vector<HWND> controls,bool grouped,int height) {
-    app.settingsRows.push_back({std::move(controls),height,columns,grouped});
+    rows.push_back({std::move(controls),height,columns,grouped});
 }
 
 void App::SettingsPageBuilder::group(const wchar_t* name) {
@@ -34,7 +34,7 @@ void App::SettingsPageBuilder::group(const wchar_t* name) {
 }
 // Ends the card, so that the next row of the same group starts its own.
 void App::SettingsPageBuilder::card() {
-    if(!app.settingsRows.empty()&&app.settingsRows.back().grouped)add(Kind::gap,{},false);
+    if(!rows.empty()&&rows.back().grouped)add(Kind::gap,{},false);
 }
 void App::SettingsPageBuilder::footnote(std::wstring_view value,int id) {
     add(Kind::footnote,{label(value,SettingsText::note,id)},false);
@@ -262,7 +262,7 @@ void App::SettingsPageBuilder::bar() {
         WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
     for(auto id:app.cfg.modules)SendMessageW(app.toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(modules[id-1]));
     app.themeSettingsList(app.toolList);
-    add(Kind::single,{app.toolList},true,180); // layoutSettings() makes it as tall as the page has room for.
+    add(Kind::single,{app.toolList},true,180); // layoutPaneRows() makes it as tall as the page has room for.
     add(Kind::buttons,{action(L"上へ",12),action(L"下へ",13),action(L"非表示",14),action(L"追加",15)});
 }
 

@@ -145,6 +145,7 @@ void App::timer(UINT_PTR id) {
         }
         break;
     case toolTimer:animateTool();break;
+    case storeTimer:animateStore();break;
     case segmentTimer:animateSegments();break;
     case toggleTimer:animateToggle();break;
     case settingsSliderTimer:animateSettingsSlider();break;
@@ -199,6 +200,7 @@ void App::timer(UINT_PTR id) {
         if(packageWork.answered())PostMessageW(bar,pluginPackageReady,0,0);
         if(galleryWork.answered())PostMessageW(bar,pluginGalleryReady,0,0);
         refreshPluginPage();
+        refreshStoreWindow();
         if(desktopMoved)settleDesktop();
         // Not under a held button or a word still being composed: both would be cut off.
         if(launcherUi.moved&&!GetCapture()&&!composingLauncherText(find)){launcherUi.moved=false;fitLauncher();}
@@ -305,8 +307,11 @@ void App::timer(UINT_PTR id) {
             if(matchesSearch(pages[i],query)||(cfg.englishInterface&&matchesSearch(uiText(pages[i]),query))){
             if(page!=static_cast<int>(i)){
                 page=static_cast<int>(i);buildTool();
-                // The box was rebuilt with the page; put the query back so that typing can go on.
-                if(find){SetWindowTextW(find,query.c_str());SendMessageW(find,EM_SETSEL,query.size(),query.size());}
+                // The box stays while pages change. Only one that was made again gets the query back.
+                if(find&&windowText(find)!=query){
+                    SetWindowTextW(find,query.c_str());
+                    SendMessageW(find,EM_SETSEL,query.size(),query.size());
+                }
             }
             break;
         }
@@ -354,6 +359,7 @@ LRESULT App::handlePaint(HWND hwnd) {
         ui::fill(dc,rect,contrast?GetSysColor(COLOR_WINDOWTEXT):ui::mix(colors.quiet,colors.accent,.20));
     }
     if(hwnd==tool)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){drawTool(output,rect);});
+    if(hwnd==storeWindow)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){drawStoreWindow(output,rect);});
     if(hwnd==launcherUi.gridViewport){
         paintLauncherUnder(dc,hwnd,rect);
         if(!launcherUi.gridSections.empty())drawGridLetters(dc,drawing.rcPaint);
@@ -462,6 +468,12 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
                     auto frame=item;
                     frame.hDC=output;
                     drawSearchRow(frame);
+                });
+            }else if(hwnd==tool){
+                bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
+                    auto row=item;
+                    row.hDC=output;
+                    drawList(row,hwnd);
                 });
             }else drawList(item,hwnd);
         }else if(hwnd==launcherUi.gridViewport&&toolType==Tool::apps){
@@ -639,6 +651,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     if(msg==WM_GETOBJECT)return answerAutomation(hwnd,w,l).value_or(0);
     if(hwnd==settingsBody.window)return settingsPaneMessage(settingsBody,msg,w,l);
     if(hwnd==settingsNav.window)return settingsPaneMessage(settingsNav,msg,w,l);
+    if(hwnd==storeBody.window)return settingsPaneMessage(storeBody,msg,w,l);
+    if(hwnd==storeWindow)if(const auto result=storeMessage(msg,w,l))return *result;
     if(taskbarCreated&&msg==taskbarCreated){if(hwnd==bar)reconnect();return 0;}
     switch(msg){
     case WM_NCCREATE:{
@@ -669,8 +683,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_SIZE:
         if(hwnd==tool&&toolType==Tool::settings&&w!=SIZE_MINIMIZED){
             endToolFade(); // The image no longer matches the window's size.
-            crop(tool,LOWORD(l),HIWORD(l),p(ui::panelRadius));
-            layoutSettings();
+            // Nothing is drawn before everything has its place.
+            ui::clipSurface(tool,LOWORD(l),HIWORD(l),p(ui::panelRadius),false);
+            layoutSettings(true);
             return 0;
         }
         break;
@@ -779,6 +794,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_NCHITTEST:
         // Clicks on a capture reach the button below it.
         if(hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
+        if(hwnd==storeWindow){ // As the settings: its header moves it.
+            POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
+            if(const auto edge=settingsResizeHit(hwnd,position);edge!=HTCLIENT)return edge;
+            if(position.y>=0&&position.y<p(ui::settingsFrame::header)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)
+                return HTCAPTION;
+        }
         if(hwnd==tool){
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
             // Neither window has a title bar: the strip over the launcher's search field and the header of
@@ -1098,7 +1119,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             releaseLauncherFonts();launcherDpi=0;
             settingsResizing=false;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginPage.editId.clear();
-            leaveGallery(); // Nothing is fetched for a page that is gone.
+            leavePluginSettings(); // Nothing is fetched for a page that is gone.
             pluginPage.filterDraft.reset(); // Opened again, the box shows what is applied.
             KillTimer(bar,settingsPlateTimer);settingsPlate={};settingsHeaderRule=false;
             launcherUi.gridButtons.clear();launcherUi.visibleGrid.clear();launcherUi.gridMatches.clear();launcherUi.gridSections.clear();launcherUi.gridFolders.clear();launcherUi.gridFolderIcons.clear();
@@ -1137,6 +1158,7 @@ void App::openRoute(unsigned route) {
     if(route==2){showTool(Tool::search);return;}
     if(route==3){showTool(Tool::apps);return;}
     if(route==11){page=4;showTool(Tool::settings);return;}
+    if(route==routeNumber(L"plugin-store")){showPluginStore();return;}
     if(route==12){
         dockUi.forced=true;dockUi.insideAt=ticks();dockUi.visibleUntil=dockUi.insideAt+4200;refreshDockVisibility();
         return;

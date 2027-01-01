@@ -47,6 +47,7 @@ std::vector<Row> controlRows() {
     const auto level=[&](const wchar_t* name,std::vector<State> states,ControlLevel shown){
         rows.push_back({name,Kind::level,std::move(states),name,0,{0,controlLevelHeight},{},shown});
     };
+    tile(L"プラグインストア",{normal,hover,focus},{Tile::settings,Glyph::store});
     tile(L"設定",{normal,hover,focus},{Tile::settings,Glyph::settings});
     tile(L"Wi-Fi",{normal,hover,focus,selected},{Tile::connection,Glyph::wifi,L"Wi-Fi"});
     tile(L"イーサネット",{normal,hover,focus,selected},{Tile::connection,Glyph::ethernet,L"イーサネット"});
@@ -94,7 +95,7 @@ const std::vector<Row>& rowsOf(int category) {
     return category==0?shared:category==1?bar:category==controlCategory?control:none;
 }
 
-constexpr std::array<std::pair<Glyph,const wchar_t*>,52> glyphNames{{
+constexpr std::array<std::pair<Glyph,const wchar_t*>,53> glyphNames{{
     {Glyph::search,L"search"},{Glyph::workspaces,L"workspaces"},{Glyph::music,L"music"},{Glyph::chart,L"chart"},
     {Glyph::clock,L"clock"},{Glyph::bell,L"bell"},{Glyph::controls,L"controls"},{Glyph::wallpaper,L"wallpaper"},
     {Glyph::cloud,L"cloud"},{Glyph::grid,L"grid"},{Glyph::wifi,L"wifi"},{Glyph::bluetooth,L"bluetooth"},
@@ -107,9 +108,9 @@ constexpr std::array<std::pair<Glyph,const wchar_t*>,52> glyphNames{{
     {Glyph::power,L"power"},{Glyph::droplet,L"droplet"},{Glyph::ethernet,L"ethernet"},{Glyph::moon,L"moon"},
     {Glyph::chevronDown,L"chevronDown"},{Glyph::chevronUp,L"chevronUp"},{Glyph::bug,L"bug"},{Glyph::list,L"list"},
     {Glyph::muted,L"muted"},{Glyph::headphones,L"headphones"},{Glyph::lock,L"lock"},{Glyph::mouse,L"mouse"},{Glyph::phone,L"phone"},
-    {Glyph::gamepad,L"gamepad"},{Glyph::dock,L"dock"},{Glyph::widgets,L"widgets"},
+    {Glyph::gamepad,L"gamepad"},{Glyph::dock,L"dock"},{Glyph::widgets,L"widgets"},{Glyph::store,L"store"},
 }};
-static_assert(static_cast<int>(Glyph::widgets)+1==glyphNames.size(),"every glyph is listed");
+static_assert(static_cast<int>(Glyph::store)+1==glyphNames.size(),"every glyph is listed");
 constexpr int glyphColumns=11, glyphCell=88, glyphHeight=64;
 
 // In the order of App::typeRamp.

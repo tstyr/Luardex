@@ -401,6 +401,7 @@ void App::panelCommand(int id,int event) {
             chooseScene(sceneOrder[static_cast<size_t>(id-sceneFirst)]);
     }
     if(id==13)showTool(Tool::settings);
+    if(id==controlStore)showPluginStore();
     // As in Windows' quick settings, the panel makes way for the page it opens.
     if((id==controlFocus&&launchTarget(L"ms-settings:quiethours"))||
         (id==controlDisplay&&launchTarget(L"ms-settings:display")))setPanel(Panel::closed);
