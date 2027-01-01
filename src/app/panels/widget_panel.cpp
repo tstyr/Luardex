@@ -72,7 +72,7 @@ void App::openWidgetSettings() {
     const auto plugin=widget->plugin,name=widget->widget;
     finishWidgetArrange(true);
     if(plugin.empty())page=weatherPage;
-    else{ page=pluginsPage;gallery.shown=gallery.direct=false;pluginEditId=plugin;pluginEditWidget=name; }
+    else{ page=pluginsPage;pluginPage.gallery.shown=pluginPage.gallery.direct=false;pluginPage.editId=plugin;pluginPage.editWidget=name; }
     showTool(Tool::settings);
     if(plugin.empty())return;
     if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);

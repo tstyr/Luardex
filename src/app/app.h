@@ -18,6 +18,7 @@
 #include "app/tool/launcher_backdrop.h"
 #include "app/tool/launcher_icons.h"
 #include "app/tool/launcher_state.h"
+#include "app/tool/plugin_page_state.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "app/appbar_state.h"
@@ -319,28 +320,13 @@ private:
     DWORD pluginForegroundPid{};
     std::wstring pluginForegroundApp;
     std::vector<PluginStatus> pluginSeen; // What was last reported, so that a failure is logged once.
-    std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
-    std::vector<bool> pluginRowListed; // Beside pluginRows: a folder gave the manifest when the page was made.
-    std::wstring pluginEditId;
-    std::wstring pluginDetailId;                     // The listed plugin whose information and preview are open.
-    std::vector<std::wstring> pluginPermissionRows;  // Its permissions, in the order of their toggles.
-    std::optional<ViewNode> pluginSample;            // Its preview, once read.
-    HWND pluginSampleWindow{};                       // Where that is drawn. It takes no input.
-    std::wstring pluginEditWidget; // Empty while editing the settings of the plugin itself.
-    std::vector<std::pair<std::wstring,std::wstring>> pluginWidgetRows; // Plugin and widget of each listed one.
-    std::optional<PluginSettings> pluginEditDefinition;
-    std::wstring pluginFilter; // Narrows the plugin page to matching names and ids.
-    // What stands in its box once something was typed there: it need not be applied yet, and the page can be built
-    // again, as after a question, before it is.
-    std::optional<std::wstring> pluginFilterDraft;
+    PluginPageUi pluginPage;
     // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
     void restorePlugins(); // At start-up: folders an interrupted update had moved aside.
     void addPluginPackage();
     void askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view before={});
     void removePlugin(const std::wstring& id);
     PluginPackageWork packageWork;
-    std::wstring packageWorkNote; // What it is doing, on the plugin page; empty when nothing.
-    std::wstring packageChanging; // The plugin whose folder it is replacing or removing.
     // pill: the few words for the pill of the top bar while it runs. Empty for work that only tidies up.
     void startPackageWork(std::wstring note,std::wstring pill,PluginPackageWork::Work work);
     void notePackageWork(std::wstring note);
@@ -350,7 +336,6 @@ private:
     // The list of published plugins on the plugin page (app/tool/plugin_gallery_page.cpp). galleryWork reads the
     // list and the sizes; a listed plugin is fetched on packageWork and then confirmed like a picked file.
     PluginPackageWork galleryWork;
-    PluginGalleryState gallery;
     bool galleryAvailable() const; // Not in safe mode or a review run.
     bool galleryOffered() const; // And there is a list to show: without it only the installed plugins.
     void clearPackageLines(); // Takes the rows about a fetch or a change of files out, without a rebuild.
@@ -375,7 +360,6 @@ private:
     void refreshPluginPage();
     void rebuildPluginPage(); // The gallery keeps its search box; elsewhere the whole window is built.
     void showGalleryNotice(); // Only what the page says about the list.
-    bool pluginPageStale{}; // The plugin page still lists the files from before.
     bool settingsOpen() const; // On screen and not leaving it.
     void closePluginEditor(const std::wstring& id);
     void syncPlugins();
