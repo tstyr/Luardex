@@ -464,6 +464,7 @@ void App::selectSettingChoice(int optionIndex) {
     case languageChoiceSetting:
         cfg.englishInterface=value.value==1;
         SetWindowTextW(tool,uiText(L"Luardex 設定").c_str());
+        if(const auto close=GetDlgItem(tool,setting+98))SetWindowTextW(close,uiText(L"閉じる").c_str());
         SetWindowTextW(bar,uiText(L"Luardex トップバー").c_str());
         SetWindowTextW(dropdown,uiText(L"Luardex 詳細").c_str());
         remakeStore();

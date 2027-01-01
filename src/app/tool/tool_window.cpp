@@ -480,7 +480,7 @@ void App::buildTool(bool fullRebuild) {
         }
     }
     // The launcher has no close button: Esc and a click elsewhere close it.
-    if(toolType==Tool::settings)toolChildren.push_back(button(tool,L"閉じる",setting+98,0,0,1,1));
+    if(toolType==Tool::settings)toolChildren.push_back(button(tool,uiText(L"閉じる").c_str(),setting+98,0,0,1,1));
     if(toolType==Tool::settings) {
         buildSettings();
         settingsBuilding=false;
@@ -496,7 +496,7 @@ void App::buildTool(bool fullRebuild) {
     else if(toolType==Tool::apps)buildLauncher();
     else {
         buildSearchField();
-        toolChildren.push_back(button(tool,L"閉じる",setting+98,0,0,1,1));
+        toolChildren.push_back(button(tool,uiText(L"閉じる").c_str(),setting+98,0,0,1,1));
         if(!toolList)buildSearchList();
         indexApps();
         fillResults();
