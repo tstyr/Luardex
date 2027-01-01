@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/tool/settings_choices.h"
 #include "app/tool/settings_pane.h"
+#include "app/tool/settings_paint.h"
 // How the settings window draws its texts, its buttons and the preview of a plugin.
 
 namespace dx {

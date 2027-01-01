@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/tool/settings_choices.h"
 #include "app/tool/settings_pane.h"
+#include "app/tool/settings_paint.h"
 // The list of choices that opens over a page of the settings.
 
 namespace dx {
