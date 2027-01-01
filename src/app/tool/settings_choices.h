@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/tool/settings_layout.h"
+#include "app/ui_text.h"
 #include "core/common.h"
 #include "graphics/design.h"
 
@@ -14,6 +15,8 @@ inline constexpr int appearanceScaleChoice=47,appearanceAccentChoice=51,appearan
 inline constexpr std::array accentChoices{L"ミント",L"青磁",L"アンバー",L"アイリス"};
 // How a yes or no of a plugin's own settings is shown: off, then on.
 inline constexpr std::array switchChoices{L"オフ",L"オン"};
+// Read back from the button in either language.
+inline bool switchChosen(std::wstring_view shown) { return shown==switchChoices[1]||shown==uiEnglish(switchChoices[1]); }
 inline constexpr std::array scaleChoices{80,90,100,110,120,130};
 inline constexpr std::array fontChoices{L"Segoe UI",L"Yu Gothic UI",L"Meiryo UI",ui::robotoNoto.name};
 

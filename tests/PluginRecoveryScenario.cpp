@@ -440,6 +440,8 @@ void checkFailureLine() {
         L"異常 2 回 · 直近: プラグインのプログラムが終了しました。", "the count and the last reason");
     require(describePluginFailures(4, L"the plugin exited", true).find(L"3 回まで再開しました") != std::wstring::npos,
         "that it is no longer started again");
+    require(describePluginFailures(2, L"the plugin exited", false, true) == L"Failures: 2 · Latest: The plugin exited",
+        "the same in English");
 }
 
 void checkQuickActions(const Setup& setup) {

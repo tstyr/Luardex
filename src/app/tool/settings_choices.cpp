@@ -31,7 +31,7 @@ void App::openSettingChoices(int id,std::vector<SettingOption> options,int selec
     popup.anchor=anchor;
     popup.options=std::move(options);
     popup.selected=selected;
-    popup.list=child(popup.window,L"LISTBOX",L"選択肢",0,0,0,1,1,
+    popup.list=child(popup.window,L"LISTBOX",uiText(L"選択肢").c_str(),0,0,0,1,1,
         LBS_HASSTRINGS|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_TABSTOP);
     if(!popup.list||!SetWindowSubclass(popup.list,settingsChoiceList,0,context)){
         log(L"Could not create settings choice list");

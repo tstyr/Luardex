@@ -221,18 +221,18 @@ void App::updatePluginUsage() {
             [&](const PluginStatus& plugin){return plugin.id==id;});
         const auto state=describePluginRow(true,pluginPage.rowListed[row],{},now==statuses.end()?nullptr:&*now,
             std::any_of(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),
-                [&](const PluginWidgetPlacement& placed){return placed.plugin==id;}));
+                [&](const PluginWidgetPlacement& placed){return placed.plugin==id;}),cfg.englishInterface);
         show(pluginStateText+static_cast<int>(row),state.line+L"\n"+id);
     }
     for(const auto& usage:plugins->usage()){
         const auto row=std::find(pluginPage.rows.begin(),pluginPage.rows.end(),usage.id);
         if(row==pluginPage.rows.end())continue;
         const int number=static_cast<int>(row-pluginPage.rows.begin());
-        show(pluginUsageText+number,describePluginUsage(usage));
+        show(pluginUsageText+number,describePluginUsage(usage,cfg.englishInterface));
         show(pluginFailureText+number,describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,
             std::any_of(pluginSeen.begin(),pluginSeen.end(),[&](const PluginStatus& plugin){
                 return plugin.id==usage.id&&plugin.restartLimited;
-            })));
+            }),cfg.englishInterface));
     }
     // Placed again without building the page anew, which keeps what is being typed and how far it is scrolled.
     if(resized)layoutSettings();
@@ -296,7 +296,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         const auto& field=pluginPage.editDefinition->fields[static_cast<size_t>(at)];
         const auto shown=windowText(GetDlgItem(settingsBody.window,setting+id));
         std::vector<SettingOption> options;
-        if(field.type==PluginField::Type::boolean)for(const auto* name:switchChoices)options.push_back({name});
+        if(field.type==PluginField::Type::boolean)for(const auto* name:switchChoices)options.push_back({uiText(name)});
         else if(field.type==PluginField::Type::choice)for(const auto& name:field.shownChoices)options.push_back({name});
         else return true; // A text box, which has nothing to open.
         const auto current=std::find_if(options.begin(),options.end(),[&](const auto& option){return option.label==shown;});
@@ -318,7 +318,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             const int controlId=setting+pluginValue+static_cast<int>(values.size());
             const auto control=GetDlgItem(settingsBody.window,controlId);
             auto typed=windowText(control);
-            if(field.type==PluginField::Type::boolean)typed=typed==switchChoices[1]?L"true":L"false";
+            if(field.type==PluginField::Type::boolean)typed=switchChosen(typed)?L"true":L"false";
             else if(field.type==PluginField::Type::choice)typed=pluginChoiceWritten(field,typed);
             const auto value=control?readPluginValue(field,typed):std::nullopt;
             if(!value){

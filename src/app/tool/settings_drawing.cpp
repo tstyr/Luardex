@@ -138,7 +138,7 @@ void App::paintPluginSample(HDC dc,const RECT& client) {
     RestoreDC(dc,saved);
     // What is left out is said, as the picture is looked at before the plugin is allowed. Drawn after the parts, so
     // that it is read after them too.
-    if(cut)ui::label(dc,L"続きは表示していません",note,smallFont,c.quiet,DT_SINGLELINE|DT_CENTER|DT_NOPREFIX);
+    if(cut)ui::label(dc,uiText(L"続きは表示していません"),note,smallFont,c.quiet,DT_SINGLELINE|DT_CENTER|DT_NOPREFIX);
 }
 // A STATIC without SS_NOTIFY, so that the pointer goes through it: nothing in the picture can be pressed.
 LRESULT CALLBACK App::pluginSampleSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {

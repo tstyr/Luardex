@@ -213,14 +213,21 @@ std::wstring permissionTold(std::wstring_view permission) {
 
 std::span<const PluginEventKind> pluginEventKinds() {
     static constexpr PluginEventKind kinds[]{
-        {L"events:theme",L"theme.changed",L"テーマの変更"},
-        {L"events:media",L"media.changed",L"再生中のメディア（状態、曲名、演者がこのプラグインに渡ります）"},
-        {L"events:window",L"window.foreground",L"前面のアプリ（実行ファイル名だけがこのプラグインに渡ります）"},
-        {L"events:power",L"power.changed",L"電源の状態（AC かバッテリーか、残量、復帰した回数がこのプラグインに渡ります）"},
-        {L"events:display",L"display.changed",L"画面の構成（画面の数と、主画面の大きさと拡大率がこのプラグインに渡ります）"},
-        {L"events:network",L"network.changed",L"ネットワークの状態（つながり方と、従量制かどうかがこのプラグインに渡ります）"},
-        {L"events:apps",L"apps.changed",L"開いているアプリの一覧（ウィンドウを持つアプリの実行ファイル名がすべてこのプラグインに渡ります）"},
-        {L"events:weather",L"weather.changed",L"天気（本体に設定した都市の名前と予報がこのプラグインに渡ります。おおよその場所が分かります）"},
+        {L"events:theme",L"theme.changed",L"テーマの変更",{L"Theme changes",L""}},
+        {L"events:media",L"media.changed",L"再生中のメディア（状態、曲名、演者がこのプラグインに渡ります）",
+            {L"Playing media",L"This plugin is given the state, title, and artist."}},
+        {L"events:window",L"window.foreground",L"前面のアプリ（実行ファイル名だけがこのプラグインに渡ります）",
+            {L"App in front",L"This plugin is given only the name of its executable file."}},
+        {L"events:power",L"power.changed",L"電源の状態（AC かバッテリーか、残量、復帰した回数がこのプラグインに渡ります）",
+            {L"Power",L"This plugin is told whether the PC runs on AC or battery, the charge, and how often it resumed."}},
+        {L"events:display",L"display.changed",L"画面の構成（画面の数と、主画面の大きさと拡大率がこのプラグインに渡ります）",
+            {L"Displays",L"This plugin is given the number of displays and the size and scale of the main one."}},
+        {L"events:network",L"network.changed",L"ネットワークの状態（つながり方と、従量制かどうかがこのプラグインに渡ります）",
+            {L"Network",L"This plugin is told how the PC is connected and whether the connection is metered."}},
+        {L"events:apps",L"apps.changed",L"開いているアプリの一覧（ウィンドウを持つアプリの実行ファイル名がすべてこのプラグインに渡ります）",
+            {L"Open apps",L"This plugin is given the names of the executable files of all apps with windows."}},
+        {L"events:weather",L"weather.changed",L"天気（本体に設定した都市の名前と予報がこのプラグインに渡ります。おおよその場所が分かります）",
+            {L"Weather",L"This plugin is given the city set in Luardex and its forecast, which tells roughly where you are."}},
     };
     return kinds;
 }
@@ -234,7 +241,14 @@ std::vector<std::wstring> pluginStoppedPermissions(const std::vector<std::wstrin
     for(const auto& stop:stops)if(stop.starts_with(prefix))permissions.push_back(stop.substr(prefix.size()));
     return permissions;
 }
-PluginPermissionText describePluginPermission(std::wstring_view permission) {
+PluginPermissionText describePluginPermission(std::wstring_view permission,bool english) {
+    if(english){
+        if(permission==L"launcher:query")
+            return {L"Launcher search",L"This plugin is given the words you type in launcher search or in the search box of the app list."};
+        for(const auto& kind:pluginEventKinds())
+            if(permission==kind.permission)return {std::wstring(kind.english.name),std::wstring(kind.english.detail)};
+        return {std::wstring(permission),{}};
+    }
     const auto told=permissionTold(permission);
     const auto open=told.find(L'（');
     if(open==std::wstring::npos||told.back()!=L'）')return {told,{}};

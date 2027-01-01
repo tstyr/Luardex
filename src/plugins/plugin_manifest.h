@@ -14,9 +14,11 @@ inline constexpr size_t pluginManifestBytes=64*1024;
 // is checked against it, the confirmation says what is told, and LuardexPluginTool sends an example. A new one
 // also needs its name and a reader in the SDK (luardex_plugin.h, luardex_data.h), the schema and the table in
 // docs/plugin-protocol.md; the test plugin-authoring compares them with this list.
+struct PluginPermissionWords { std::wstring_view name,detail; };
 struct PluginEventKind {
     std::wstring_view permission,event;
     std::wstring_view told; // For the user who is asked to approve it.
+    PluginPermissionWords english; // For the English interface.
 };
 std::span<const PluginEventKind> pluginEventKinds();
 
@@ -26,7 +28,7 @@ std::wstring pluginStopKey(std::wstring_view plugin,std::wstring_view permission
 std::vector<std::wstring> pluginStoppedPermissions(const std::vector<std::wstring>& stops,std::wstring_view plugin);
 // What a permission hands to a plugin, as a name and, for under it, the details.
 struct PluginPermissionText { std::wstring name,detail; };
-PluginPermissionText describePluginPermission(std::wstring_view permission);
+PluginPermissionText describePluginPermission(std::wstring_view permission,bool english=false);
 
 // A desktop widget a manifest declares. The size is what it starts out with, in DIP.
 // Sizes and looks a widget offers for the user to pick from while arranging. A size is only a shortcut; a look is told
