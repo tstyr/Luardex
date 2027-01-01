@@ -139,7 +139,8 @@ target_compile_options(SurfacePlateScenario PRIVATE /W4 /utf-8 /EHsc)
 set_property(TARGET SurfacePlateScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 target_link_libraries(SurfacePlateScenario PRIVATE user32 shell32 gdi32)
 add_test(NAME surface-plates COMMAND SurfacePlateScenario)
-set_tests_properties(surface-plates PROPERTIES TIMEOUT 30)
+# It checks which window lies next to which: not beside a test that shows windows of its own.
+set_tests_properties(surface-plates PROPERTIES TIMEOUT 30 RESOURCE_LOCK "window-order")
 
 add_executable(CrossfadeScenario tests/CrossfadeScenario.cpp src/graphics/crossfade.cpp src/graphics/glass.cpp)
 target_include_directories(CrossfadeScenario PRIVATE src)
@@ -149,7 +150,7 @@ target_compile_options(CrossfadeScenario PRIVATE /W4 /utf-8 /EHsc)
 set_property(TARGET CrossfadeScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 target_link_libraries(CrossfadeScenario PRIVATE user32 shell32 gdi32 psapi)
 add_test(NAME crossfade COMMAND CrossfadeScenario)
-set_tests_properties(crossfade PROPERTIES TIMEOUT 30)
+set_tests_properties(crossfade PROPERTIES TIMEOUT 30 RESOURCE_LOCK "window-order")
 
 add_executable(CapsuleMotionScenario tests/CapsuleMotionScenario.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp)
 target_compile_features(CapsuleMotionScenario PRIVATE cxx_std_20)
