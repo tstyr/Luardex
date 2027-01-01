@@ -370,10 +370,8 @@ void App::toggleFavorite(size_t at) {
     if(at>=wallPane.items.size())return;
     const auto path=wallPane.items[at];
     wallpaperNote.clear();
-    if(!dropPath(cfg.favorites,path)){
-        if(cfg.favorites.size()>=wallpaperGalleryMost)wallpaperNote=L"お気に入りは "+std::to_wstring(wallpaperGalleryMost)+L" 件までです";
-        else {cfg.favorites.push_back(path);keepInGallery(cfg.gallery,cfg.favorites,path,false);}
-    }
+    if(!switchFavorite(cfg.favorites,path))wallpaperNote=favoritesFull();
+    else if(holdsPath(cfg.favorites,path))keepInGallery(cfg.gallery,cfg.favorites,path,false);
     saveWallpapers();
     refreshWallpapers(true);
     showWallpaper();
