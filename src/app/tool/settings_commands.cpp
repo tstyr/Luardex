@@ -108,6 +108,7 @@ void App::settingsCommand(int id,int event) {
     }
     SettingsChange change;
     const bool handled=handleGeneralSettings(id,change)||
+        handleSceneSettings(id,change)||
         handleAppearanceSettings(id,change)||
         handleBarSettings(id,change)||
         handleDockSettings(id,change)||
@@ -459,6 +460,15 @@ void App::selectSettingChoice(int optionIndex) {
     if(id>=pluginValue&&pluginPage.editDefinition&&id-pluginValue<static_cast<int>(pluginPage.editDefinition->fields.size())){
         // One of a plugin's own settings. It is read from here and saved with the others of the plugin.
         storeControlText(field,value.label.c_str());
+        return;
+    }
+    if(id>=ownSceneSetting&&id<ownSceneSetting+static_cast<int>(ownSceneMost)*ownSceneStride){
+        const auto at=static_cast<size_t>((id-ownSceneSetting)/ownSceneStride);
+        if(at>=cfg.ownScenes.size())return;
+        cfg.ownScenes[at].at=value.value;
+        SettingsChange change;
+        change.changed=true;
+        finishSettingsChange(id,change);
         return;
     }
     switch(id){

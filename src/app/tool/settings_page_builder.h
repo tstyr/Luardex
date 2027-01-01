@@ -36,6 +36,7 @@ struct App::SettingsPageBuilder {
     // The pages: settings_pages.cpp.
     void launcherSettings();
     void general();
+    void ownScenes(); // app_scenes.cpp
     void appearance();
     void bar();
     void dock();

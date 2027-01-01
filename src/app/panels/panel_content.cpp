@@ -406,6 +406,7 @@ void App::panelCommand(int id,int event) {
         else if(id==pluginTilesAll)turnControlPage(ControlPage::plugins);
         else if(id>=sceneFirst&&id<sceneFirst+static_cast<int>(sceneOrder.size()))
             chooseScene(sceneOrder[static_cast<size_t>(id-sceneFirst)]);
+        else if(id>=ownSceneFirst&&id<ownSceneFirst+static_cast<int>(cfg.ownScenes.size()))chooseOwnScene(static_cast<size_t>(id-ownSceneFirst));
     }
     if(id==13)showTool(Tool::settings);
     if(id==controlStore)showPluginStore();

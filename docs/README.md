@@ -27,7 +27,7 @@ Luardex は、Windows 11 x64 の標準デスクトップに、トップバー、
 
 ## 実装と運用の資料
 
-- **設計・UI**　[実装と所有権](architecture.md)、[設計資料](design/README.md)、[描画とレイアウト](design/alpha4-rendering.md)、[トップバーの展開](topbar-dropdown.md)、[通知領域](tray-apps.md)、[UI Automation](ui-automation.md)、[テーマパック](theme-packs.md)、[作業の進み具合](live-activity.md)。
+- **設計・UI**　[実装と所有権](architecture.md)、[設計資料](design/README.md)、[描画とレイアウト](design/alpha4-rendering.md)、[トップバーの展開](topbar-dropdown.md)、[通知領域](tray-apps.md)、[UI Automation](ui-automation.md)、[テーマパック](theme-packs.md)、[自分のシーン](own-scenes.md)、[作業の進み具合](live-activity.md)。
 - **プラグイン**　[開発](plugin-development.md)、[ホストの振る舞い](plugins.md)、[公開契約](plugin-protocol.md)、[レジストリ](plugin-registry.md)、[公式サンプル](../samples/plugins/README.md)。
 - **開発**　[ビルド・貢献](../CONTRIBUTING.md)、[共同開発の手順](development/workflow.md)、[melo の引き継ぎ](melo-handoff.md)、[分割計画](refactoring-plan.md)、[GitHub 管理](github-maintenance.md)。
 - **検証の手順**　[Windows 11 の短いスモーク手順](windows11-check.md)、[実機検証の指示書](testing/CODEX_REAL_HARDWARE_VALIDATION.md)、[追加の手順](testing/candidate-procedures.md)、[別の PC でのビルドと確認](second-pc-validation.md)、[設定画面の寿命の測定](testing/settings-lifetime.md)。

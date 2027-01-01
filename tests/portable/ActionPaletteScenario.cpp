@@ -167,6 +167,12 @@ void commands() {
     require(presentation.size()==1&&presentation.front()->key==L"presentation","presentation scene is offered");
     const auto battery=matchPaletteChoices(*paletteCommandNamed(L"scene"),L"省電力");
     require(battery.size()==1&&battery.front()->key==L"battery","battery scene is offered");
+    const std::vector<std::wstring> own{L"夜の机",L"Focus"};
+    const auto scenesAndOwn=paletteCommandRows(parsePaletteInput(L"> シーン"),own);
+    require(scenesAndOwn.size()==8&&scenesAndOwn[6].title==L"シーン: 夜の机"&&parsePaletteKey(scenesAndOwn[7].key).choice==L"own:1","the scenes of the user follow the profiles");
+    const auto night=paletteCommandRows(parsePaletteInput(L"> シーン 夜"),own);
+    require(night.size()==1&&parsePaletteKey(night[0].key).choice==L"own:0","one of them is found by its name");
+    require(paletteCommandRows(parsePaletteInput(L"> シーン focus"),own).size()==1,"whatever the case of the letters");
     require(matchPaletteChoices(*paletteCommandNamed(L"scene"),L"睡眠").empty(),"a scene without a profile is not offered");
     require(matchPaletteChoices(*paletteCommandNamed(L"mute"),L"").empty(),"a command without values has none");
 }

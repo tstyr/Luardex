@@ -4,6 +4,7 @@
 #include "app/app_ids.h"
 #include "core/common.h"
 #include "graphics/design.h"
+#include "services/own_scene.h"
 #include "services/scene_policy.h"
 #include <climits>
 
@@ -63,6 +64,9 @@ struct ControlLayout {
     std::array<ControlBox,4> plugins{}; // Two to a row, as the connections.
     ControlBox sceneRow{side,230,348,32};
     std::array<ControlBox,sceneOrder.size()> scenes{}; // Click areas side by side in that row.
+    ControlBox ownRow{side,230,348,32};
+    std::array<ControlBox,ownSceneMost> own{}; // The scenes of the user, in a row of their own below it.
+    size_t ownCount{};
     bool showBattery{},showScenes{},showStore{true};
     size_t cards{};     // Plugin actions on cards. The others are reached through pluginAll.
     bool all{},allOnTop{}; // pluginAll is shown; at the top left, where no row for it fits below.
@@ -74,7 +78,7 @@ struct ControlLayout {
 // battery and a way to every action stay. The row of scenes only takes room that nothing else wants: the settings
 // have the same choice. Without a store to offer, the battery moves up to the settings button.
 inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTiles,int room=INT_MAX,bool scenes=false,
-    bool store=true) {
+    bool store=true,size_t ownScenes=0) {
     ControlLayout to;
     to.showStore=store;
     if(!store)to.battery.x=287;
@@ -114,6 +118,18 @@ inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTil
         for(auto* below:{&to.volume,&to.mute,&to.brightness,&to.pluginTitle,&to.pluginAll})below->y+=sceneStep;
         for(auto& tile:to.plugins)tile.y+=sceneStep;
         to.height+=sceneStep;
+        if(ownScenes&&to.height+sceneStep<=room){
+            to.ownCount=std::min(ownScenes,to.own.size());
+            to.ownRow.y=to.sceneRow.y+sceneStep;
+            const int all=static_cast<int>(to.ownCount);
+            for(int i=0;i<all;++i){
+                const int left=to.ownRow.w*i/all,right=to.ownRow.w*(i+1)/all;
+                to.own[i]={to.ownRow.x+left,to.ownRow.y,right-left,to.ownRow.h};
+            }
+            for(auto* below:{&to.volume,&to.mute,&to.brightness,&to.pluginTitle,&to.pluginAll})below->y+=sceneStep;
+            for(auto& tile:to.plugins)tile.y+=sceneStep;
+            to.height+=sceneStep;
+        }
     }
     return to;
 }

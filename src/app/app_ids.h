@@ -135,6 +135,9 @@ inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
 inline constexpr int firstRunKeepTaskbarSetting=277, firstRunHideTaskbarSetting=278;
 inline constexpr int layoutFirstSetting=280, layoutExportSetting=284, layoutImportSetting=285,
     layoutRuleFirst=286, layoutRuleApply=289;
+// The scenes that the user saves: for each of them a stride, with these parts.
+inline constexpr int ownSceneSetting=1600, ownSceneStride=8, ownSceneNameField=1660, ownSceneSave=1661, ownSceneBack=1662;
+inline constexpr int ownSceneUse=0, ownSceneWrite=1, ownSceneDelete=2, ownSceneWhen=3;
 inline constexpr int autoSceneSetting=281, autoTopologySetting=282;
 inline constexpr int shellDisplaySetting=292;
 inline constexpr int languageChoiceSetting=293;
@@ -187,6 +190,7 @@ inline constexpr int mixerLink=27; // Opens the volume mixer of Windows.
 inline constexpr int pluginTileFirst=50,pluginTilesAll=58;
 inline constexpr int sceneFirst=70; // The scene switcher of the overview, in the order of sceneOrder.
 inline constexpr int listRefresh=46; // Looks for the things of a list page again.
+inline constexpr int ownSceneFirst=82; // The row of the scenes that the user saved, at most ownSceneMost.
 inline constexpr int welcomeNotices=80,welcomeTasks=81; // On the card after an absence.
 inline constexpr int noticeNow=6,noticePast=7,noticeCloseAll=24; // The two lists of the notification panel, and closing all of one.
 inline constexpr int weatherEarlier=28,weatherLater=29;

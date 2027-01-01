@@ -146,6 +146,13 @@ void scenes() {
         }
         check(right==rows.sceneRow.x+rows.sceneRow.w,"scenes: they fill the row");
     }
+    {
+        const auto plain=dx::controlLayout(true,true,0,INT_MAX,true),own=dx::controlLayout(true,true,0,INT_MAX,true,true,2);
+        check(plain.ownCount==0&&own.ownCount==2&&own.height==plain.height+44&&own.volume.y==plain.volume.y+44&&own.ownRow.y==own.sceneRow.y+44&&
+            own.own[0].w+own.own[1].w==own.ownRow.w,"the scenes of the user have a row of their own");
+        check(dx::controlLayout(true,true,0,plain.height,true,true,2)==plain,"without room for it that row is left out");
+        check(dx::controlLayout(true,true,0,INT_MAX,true,true,99).ownCount==dx::ownSceneMost,"no more than can be saved");
+    }
     check(dx::controlLayout(true,true,9,INT_MAX,true).showScenes&&dx::controlLayout(true,true,0,398,true).showScenes&&
         !dx::controlLayout(true,true,0,336,true).showScenes,"scenes: shown wherever there is room");
 }

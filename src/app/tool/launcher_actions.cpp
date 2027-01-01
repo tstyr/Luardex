@@ -190,6 +190,12 @@ bool App::runPaletteRow(const AppItem& item) {
     if(!command)return true;
     int choice=-1;
     for(size_t at=0;at<command->choiceCount;++at)if(command->choices[at].key==key.choice)choice=static_cast<int>(at);
+    if(command->id==PaletteCommandId::scene&&key.choice.starts_with(paletteOwnScene)){
+        const auto own=static_cast<size_t>(_wtoi(key.choice.c_str()+paletteOwnScene.size()));
+        closeTool();
+        chooseOwnScene(own);
+        return true;
+    }
     if(command->choiceCount&&choice<0){
         if(key.choice.empty())write(L"> "+std::wstring(command->aliases.front())+L" "); // Its values are listed next.
         return true;

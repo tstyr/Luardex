@@ -524,6 +524,17 @@ void checkTopologies(const dx::fs::path& fixture, const dx::fs::path& exported) 
     require(config.exportTo(exported) && dx::Config::importFrom(exported,read) && read.ignored.empty() &&
         read.topologyProfiles==config.topologyProfiles, "saved displays did not round-trip");
 
+    dx::Config scenes=config;
+    scenes.video=L"C:\\night.mp4";
+    scenes.ownScenes={dx::captureOwnScene(scenes,L"夜"),dx::captureOwnScene(config,L"昼")};
+    scenes.ownScenes[0].at=18*60+30;
+    require(scenes.exportTo(exported) && dx::Config::importFrom(exported,read) && read.ignored.empty() &&
+        read.ownScenes==scenes.ownScenes, "the scenes of the user did not round-trip");
+    writeFixture(fixture, R"({"ownScenes":[7,{"name":"  "},{"name":"a","at":5000,"tint":99,"pins":[1,"x.exe"]}]})");
+    require(dx::Config::importFrom(fixture,read) && read.ignored==std::vector<std::wstring>{L"ownScenes"} && read.ownScenes.size()==1 &&
+        read.ownScenes[0].at<24*60 && read.ownScenes[0].pins==std::vector<std::wstring>{L"x.exe"}, "unusable scenes were not left out");
+    require(config.exportTo(exported) && dx::Config::importFrom(exported,read), "the settings could not be read again");
+
     // Elsewhere. What is no place, such as the look and a plugin's own settings, stays as it is now.
     read.shellDisplay.clear();read.dockAlways=read.dockWorkArea=false;
     auto& moved=read.widget(dx::BuiltInWidget::clock);

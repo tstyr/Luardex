@@ -114,6 +114,14 @@ public:
     void readPowerSource();
     std::wstring sceneName(LayoutMode mode) const;
     void sceneChanged();
+    // The scenes that the user saves (app/app_scenes.cpp).
+    void applyScene(OwnScene to,bool tell);
+    void chooseOwnScene(size_t at);
+    void leaveOwnScene();
+    void followSceneClock();
+    std::optional<OwnScene> sceneBefore; // How it was before the last one was applied, until the app ends.
+    long long sceneClock{};              // The local minute up to which the times were looked at; 0: not yet.
+    int ownSceneOn{-1};                  // The one that is shown, for the control centre.
     void chooseScene(LayoutMode mode);
     // The displays that are connected now, as topologyKey() tells them; empty until they were read.
     std::wstring topologyNow;
@@ -858,6 +866,8 @@ private:
     std::unique_ptr<ui::CapsuleTrace> capsuleTrace,dropdownTrace;
     ULONGLONG motionTickStarted{};
     NoticeBanner banner;
+    bool bannerOwn{}; // It is a word of Luardex, not a notification.
+    void showOwnNote(std::wstring title,std::wstring text);
     struct {
         Absence absence;       // The last one, or the one that goes on.
         long long returned{};  // By the clock, as Absence::since.
@@ -1563,6 +1573,7 @@ private:
     void undoTheme(SettingsChange& change);
     void themeChanged(const Config& before,SettingsChange& change);
     bool handleGeneralSettings(int id,SettingsChange& change);
+    bool handleSceneSettings(int id,SettingsChange& change);
     bool handleAppearanceSettings(int id,SettingsChange& change);
     bool handleBarSettings(int id,SettingsChange& change);
     bool handleDockSettings(int id,SettingsChange& change);

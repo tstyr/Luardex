@@ -267,7 +267,9 @@ struct PaletteRow {
     std::wstring key,title,detail,completion;
     const BuiltInPaletteCommand* command{};
 };
-inline std::vector<PaletteRow> paletteCommandRows(const ParsedPaletteInput& parsed) {
+// What the scenes of the user are called in a key: this and their place.
+inline constexpr std::wstring_view paletteOwnScene=L"own:";
+inline std::vector<PaletteRow> paletteCommandRows(const ParsedPaletteInput& parsed,const std::vector<std::wstring>& ownScenes={}) {
     std::vector<PaletteRow> rows;
     if(parsed.mode!=PaletteMode::command)return rows;
     const auto matches=matchPaletteCommands(parsed.command,parsed.args);
@@ -287,6 +289,12 @@ inline std::vector<PaletteRow> paletteCommandRows(const ParsedPaletteInput& pars
         for(const auto* choice:matchPaletteChoices(command,match.args))
             rows.push_back({paletteCommandKey(command.key,choice->key),
                 std::wstring(command.title)+L": "+std::wstring(choice->title),std::wstring(command.detail),{},&command});
+        if(command.id!=PaletteCommandId::scene)continue;
+        const auto typed=foldPalette(trimPalette(match.args));
+        for(size_t at=0;at<ownScenes.size();++at)
+            if(typed.empty()||paletteFit(typed,foldPalette(ownScenes[at]))>=0)
+                rows.push_back({paletteCommandKey(command.key,std::wstring(paletteOwnScene)+std::to_wstring(at)),
+                    std::wstring(command.title)+L": "+ownScenes[at],L"保存した外観、壁紙、Dock、ウィジェットにします",{},&command});
     }
     return rows;
 }
