@@ -44,7 +44,7 @@ void App::videoClosed() {
 }
 
 void App::endVideoTrial() {
-    const auto before=videoTrial.refused();
+    const auto before=videoTrial.interrupted();
     if(!before)return;
     cfg.video=*before;
     settingsChanged();
@@ -90,11 +90,8 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
             std::error_code missing;
             // Only where it is the file: without a player nothing opens, and that may pass.
             if ((back||!fs::exists(path,missing))&&!holdsPath(unplayableVideos,path)) unplayableVideos.push_back(path);
+            // cfg.video stays: when its drive is away now, the next start finds it again.
             if (!back) {video.clear();videoTrial.end();}
-            if (!back&&!cfg.video.empty()) {
-                cfg.video.clear();refreshWallpaperTint();
-                settingsChanged();
-            }
         }
     } else {
         const auto hr=wallpaper?wallpaper->staticImage(path,monitor,animationsEnabled()&&!safe&&!full):E_UNEXPECTED;

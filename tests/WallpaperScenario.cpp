@@ -80,6 +80,10 @@ void trials() {
     check(trial.refused()==L"","there was none before it");
     trial.begin(L"C:\\b.mp4",L"c:\\B.mp4");
     check(trial.refused()==L"","it is not tried again in its own place");
+    trial.begin(L"C:\\b.mp4",L"C:\\a.mp4");
+    trial.begin(L"C:\\a.mp4",L"C:\\b.mp4");
+    check(trial.interrupted()==L"C:\\a.mp4"&&!trial.open(),"one that has played before stays chosen when the program ends first");
+    check(!trial.interrupted()&&!trial.refused(),"nothing is left on trial");
 }
 
 void nextOne() {

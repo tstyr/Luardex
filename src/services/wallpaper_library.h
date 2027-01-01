@@ -60,20 +60,25 @@ public:
     // is what is known to play.
     void begin(const std::wstring& path,const std::wstring& before) {
         if(!open_)before_=before;
-        if(samePath(path,before_))before_.clear();
+        path_=path;
         open_=true;
     }
-    void end() {open_=false;before_.clear();}
+    void end() {open_=false;before_.clear();path_.clear();}
     bool open() const {return open_;}
     // It could not be played: what to go back to, empty for none. Nothing when it was not on trial.
     std::optional<std::wstring> refused() {
+        if(samePath(path_,before_))before_.clear(); // Not again in its own place.
+        return interrupted();
+    }
+    // It ends before anything is known of it: what was known to play. Nothing when it was not on trial.
+    std::optional<std::wstring> interrupted() {
         if(!open_)return std::nullopt;
         auto before=std::move(before_);
         end();
         return before;
     }
 private:
-    std::wstring before_;
+    std::wstring before_,path_;
     bool open_{};
 };
 // The one after shown, going round. One that could not be played is passed over, or the way would end before it each
