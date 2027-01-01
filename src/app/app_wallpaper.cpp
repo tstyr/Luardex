@@ -37,6 +37,7 @@ void App::videoClosed() {
         showWallpaper();
         return;
     }
+    showWallpaper();
     if(!wallpaper->deviceLost())return;
     // The periodic check opens it again on the device that comes back.
     if(videoLosses.reopen(ticks()))videoRetries=3;
@@ -59,7 +60,7 @@ void App::startVideo(const std::wstring& path) {
     if (video.empty()) {wallpaper->close();status=L"静止画を表示中";}
     else if (wallpaper->open(video,screen.rcMonitor)) status=L"動画を準備中";
     else status=wallpaper->status();
-    if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
+    showWallpaper(); // Its button tells whether a video plays.
     if(first&&initialized)reportHealth(); // Withheld until the video of the start was tried.
 }
 
@@ -91,7 +92,11 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
             // Only where it is the file: without a player nothing opens, and that may pass.
             if ((back||!fs::exists(path,missing))&&!holdsPath(unplayableVideos,path)) unplayableVideos.push_back(path);
             // cfg.video stays: when its drive is away now, the next start finds it again.
-            if (!back) {video.clear();videoTrial.end();}
+            if (!back) {
+                endVideoTrial(); // One that nobody has seen play is not kept.
+                video.clear();
+                refreshWallpaperTint();
+            }
         }
     } else {
         const auto hr=wallpaper?wallpaper->staticImage(path,monitor,animationsEnabled()&&!safe&&!full):E_UNEXPECTED;
