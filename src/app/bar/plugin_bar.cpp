@@ -67,8 +67,8 @@ void App::updatePluginItems() {
 int App::measurePluginButtons(int total,int maximum) {
     for(auto& item:pluginButtons)item.size=0;
     int trayRoom=0;
-    if(trayStarted){
-        const auto trayCount=traySnapshot?std::count_if(traySnapshot->items.begin(),traySnapshot->items.end(),
+    if(trayUi.started){
+        const auto trayCount=trayUi.snapshot?std::count_if(trayUi.snapshot->items.begin(),trayUi.snapshot->items.end(),
             [](const TrayItem& item){return item.icon!=nullptr;}):0;
         trayRoom=p(38)+p(32)*static_cast<int>(std::min<ptrdiff_t>(trayCount,trayIconSlots));
     }

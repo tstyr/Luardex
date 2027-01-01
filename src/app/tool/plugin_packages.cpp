@@ -29,9 +29,9 @@ std::shared_ptr<PluginPackage> held(PluginPackage package) {
 }
 // An editor left open for a plugin that is gone or replaced would keep the page from being refreshed.
 void App::closePluginEditor(const std::wstring& id) {
-    if(pluginEditId!=id)return;
-    pluginEditId.clear();
-    pluginEditWidget.clear();
+    if(pluginPage.editId!=id)return;
+    pluginPage.editId.clear();
+    pluginPage.editWidget.clear();
 }
 void App::restorePlugins() {
     const auto profile=dataPath(),folder=pluginFolder();
@@ -44,11 +44,11 @@ bool App::settingsOpen() const {
     return tool&&toolType==Tool::settings&&!toolClosing&&IsWindowVisible(tool);
 }
 std::wstring App::packageNote() const {
-    return packageWorkNote.empty()?idleNote:packageWorkNote;
+    return pluginPage.packageWorkNote.empty()?idleNote:pluginPage.packageWorkNote;
 }
 // In place: rebuilding the page would drop what is being typed on it.
 void App::notePackageWork(std::wstring note) {
-    packageWorkNote=std::move(note);
+    pluginPage.packageWorkNote=std::move(note);
     if(!settingsOpen()||page!=pluginsPage)return;
     if(const auto text=GetDlgItem(settingsBody.window,setting+pluginAddNote)){
         SetWindowTextW(text,packageNote().c_str());
@@ -70,7 +70,7 @@ void App::startPackageWork(std::wstring note,std::wstring pill,PluginPackageWork
     }
     setActivity({});
     notePackageWork({});
-    packageChanging.clear();
+    pluginPage.packageChanging.clear();
     failed();
 }
 // From the message of the work, which the regular tick sends again if it was lost or came too early.
@@ -85,9 +85,9 @@ void App::packageWorkAnswered() {
     if(settingsOpen()&&pluginFilterEdit&&composingLauncherText(pluginFilterEdit))return;
     auto answer=packageWork.take();
     notePackageWork({});
-    packageChanging.clear();
-    const bool got=gallery.fetch.getting();
-    const bool wanted=!got||gallery.fetch.getDone();
+    pluginPage.packageChanging.clear();
+    const bool got=pluginPage.gallery.fetch.getting();
+    const bool wanted=!got||pluginPage.gallery.fetch.getDone();
     clearPackageLines(); // Not left standing behind a question, or on after the work.
     if(answer){
         if(wanted)answer();
@@ -100,17 +100,17 @@ void App::packageWorkAnswered() {
     if(!got)return;
     startGalleryList(); // One that waited for the fetch.
     // What was fetched is going in: the page was made before that began, and is not made while its folder moves.
-    if(!packageChanging.empty())return;
-    pluginPageStale=true;
+    if(!pluginPage.packageChanging.empty())return;
+    pluginPage.stale=true;
     refreshPluginPage();
 }
 // Something that is asked of a server, one at a time. what: the plugin, or the page, whose row says so.
 void App::startPluginFetch(const std::wstring& what,std::wstring note,std::wstring pill,PluginPackageWork::Work work) {
-    if(!galleryOffered()||packageWorkBusy()||!gallery.fetch.startGet())return;
-    gallery.fetching=what;
+    if(!galleryOffered()||packageWorkBusy()||!pluginPage.gallery.fetch.startGet())return;
+    pluginPage.gallery.fetching=what;
     startPackageWork(std::move(note),std::move(pill),std::move(work));
     if(!packageWork.busy()){ // It could not be started.
-        gallery.fetch.getDone();
+        pluginPage.gallery.fetch.getDone();
         startGalleryList();
     }
     rebuildPluginPage(); // Without the buttons that start another.
@@ -119,8 +119,8 @@ void App::startPluginFetch(const std::wstring& what,std::wstring note,std::wstri
 void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
     const auto profile=dataPath(),folder=pluginFolder();
     std::wstring from; // owner/repo of the unsigned list.
-    if(gallery.list&&gallery.list->index)
-        for(const auto& plugin:gallery.list->index->plugins)if(plugin.id==id)from=plugin.repository;
+    if(pluginPage.gallery.list&&pluginPage.gallery.list->index)
+        for(const auto& plugin:pluginPage.gallery.list->index->plugins)if(plugin.id==id)from=plugin.repository;
     startPluginFetch(id,L"プラグインを取得しています…",fetchingPill,[this,id,version,from,profile,folder](std::stop_token stop)
         ->PluginPackageWork::Answer{
         auto got=pluginGalleryPackage(profile,id,version,folder,stop);
@@ -137,33 +137,33 @@ void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
 }
 // Only the answer about the release: nothing of it is downloaded before the user asks for one of its packages.
 void App::checkGitHubRelease() {
-    if(!gallery.direct||!galleryOffered())return;
-    if(pluginFilterEdit)gallery.repository=windowText(pluginFilterEdit);
-    gallery.checkWaiting=false;
-    const auto target=parseGitHubTarget(gallery.repository);
+    if(!pluginPage.gallery.direct||!galleryOffered())return;
+    if(pluginFilterEdit)pluginPage.gallery.repository=windowText(pluginFilterEdit);
+    pluginPage.gallery.checkWaiting=false;
+    const auto target=parseGitHubTarget(pluginPage.gallery.repository);
     if(!target){
-        gallery.release=GitHubInspection{std::nullopt,RegistryFailure::refused,
+        pluginPage.gallery.release=GitHubInspection{std::nullopt,RegistryFailure::refused,
             L"「owner/repo」か「https://github.com/owner/repo」の形で入力してください。"};
         rebuildPluginPage();
         return;
     }
-    if(gallery.fetch.reading()){ // The list first: they use the same folder.
-        gallery.checkWaiting=true;
+    if(pluginPage.gallery.fetch.reading()){ // The list first: they use the same folder.
+        pluginPage.gallery.checkWaiting=true;
         rebuildPluginPage();
         return;
     }
-    const auto before=std::exchange(gallery.release,std::nullopt);
+    const auto before=std::exchange(pluginPage.gallery.release,std::nullopt);
     startPluginFetch(directFetch,L"リリースを確認しています…",checkingPill,
         [this,target=*target,profile=dataPath()](std::stop_token stop)->PluginPackageWork::Answer{
         auto found=pluginGalleryRelease(profile,target,stop);
         // The page is made again with it by packageWorkAnswered().
-        return [this,found=std::move(found)]() mutable {gallery.release=std::move(found);};
+        return [this,found=std::move(found)]() mutable {pluginPage.gallery.release=std::move(found);};
     });
-    if(!gallery.fetch.getting())gallery.release=before; // Something else is going on, which was said.
+    if(!pluginPage.gallery.fetch.getting())pluginPage.gallery.release=before; // Something else is going on, which was said.
 }
 void App::getGitHubAsset(size_t at) {
-    if(!gallery.release||!gallery.release->release||at>=gallery.release->release->packages.size())return;
-    const auto& release=*gallery.release->release;
+    if(!pluginPage.gallery.release||!pluginPage.gallery.release->release||at>=pluginPage.gallery.release->release->packages.size())return;
+    const auto& release=*pluginPage.gallery.release->release;
     startPluginFetch(directFetch,L"パッケージを取得しています…",fetchingPill,[this,asset=release.packages[at],
         from=release.name()+L" "+release.tag,profile=dataPath(),folder=pluginFolder()](std::stop_token stop)
         ->PluginPackageWork::Answer{
@@ -180,36 +180,36 @@ void App::getGitHubAsset(size_t at) {
 }
 bool App::packageWorkBusy() {
     if(!packageWork.busy())return false;
-    say(tool,pluginBusyText(gallery.fetch),MB_ICONINFORMATION);
+    say(tool,pluginBusyText(pluginPage.gallery.fetch),MB_ICONINFORMATION);
     return true;
 }
 void App::pluginFilesChanged() {
     forgetPluginList();
-    deskPlugins.reset();
+    widgetUi.deskPlugins.reset();
     syncDeskWidgets();
-    gallery.sized=false; // Counted again, after a count that may be under way.
-    if(gallery.fetch.busy())requestGalleryList(PluginGalleryFetch::List::disk);
-    pluginPageStale=true;
+    pluginPage.gallery.sized=false; // Counted again, after a count that may be under way.
+    if(pluginPage.gallery.fetch.busy())requestGalleryList(PluginGalleryFetch::List::disk);
+    pluginPage.stale=true;
     refreshPluginPage();
 }
 // The page stayed in use while the files changed, so the new list waits for an open editor. The search box of the
 // gallery is kept through it; the filter of the installed plugins waits while words are typed in it.
 void App::refreshPluginPage() {
-    if(!pluginPageStale||exiting)return;
+    if(!pluginPage.stale||exiting)return;
     if(!settingsOpen()||page!=pluginsPage){ // Built afresh when it is opened.
         forgetPluginList(); // The note that the files changed goes, so what was read before goes with it.
-        pluginPageStale=false;
+        pluginPage.stale=false;
         return;
     }
-    if(!pluginEditId.empty()||settingsChoicePopup.window)return;
-    const auto& applied=gallery.shown?gallery.query:gallery.direct?gallery.repository:pluginFilter;
+    if(!pluginPage.editId.empty()||settingsChoicePopup.window)return;
+    const auto& applied=pluginPage.gallery.shown?pluginPage.gallery.query:pluginPage.gallery.direct?pluginPage.gallery.repository:pluginPage.filter;
     const HWND box=pluginFilterEdit;
-    const auto how=pluginPageRefresh(!gallery.installedShown(),box!=nullptr,box&&GetFocus()==box,
+    const auto how=pluginPageRefresh(!pluginPage.gallery.installedShown(),box!=nullptr,box&&GetFocus()==box,
         box&&windowText(box)!=applied,box&&composingLauncherText(box));
     if(how==PluginPageRefresh::status)showGalleryNotice(); // Still stale: the tick comes back to it.
     else if(how==PluginPageRefresh::around){
         if(!GetCapture())rebuildPluginPage();
-    }else if(how==PluginPageRefresh::rebuild&&rebuildSettingsPage())pluginPageStale=false;
+    }else if(how==PluginPageRefresh::rebuild&&rebuildSettingsPage())pluginPage.stale=false;
 }
 
 void App::addPluginPackage() {
@@ -254,9 +254,9 @@ void App::askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view
     // The page is made again before the work starts: that reads every plugin.json, and an open file keeps its
     // folder from being moved.
     const std::wstring note=L"プラグインを追加しています…";
-    packageChanging=id;
+    pluginPage.packageChanging=id;
     notePackageWork(note);
-    pluginPageStale=true; // Its row says what is going on.
+    pluginPage.stale=true; // Its row says what is going on.
     refreshPluginPage();
     startPackageWork(note,addingPill,[this,id,profile=dataPath(),package=std::move(package)](std::stop_token stop) mutable
         ->PluginPackageWork::Answer{
@@ -271,12 +271,12 @@ void App::askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view
                 closePluginEditor(id);
                 // The new one is listed even if it does not match. Words that are not applied stay in the box. A
                 // box that only shows the filter is emptied with it: its text would hold the page back.
-                if(pluginFilterDraft.value_or(pluginFilter)==pluginFilter){
-                    if(settingsOpen()&&page==pluginsPage&&gallery.installedShown()&&pluginFilterEdit)
+                if(pluginPage.filterDraft.value_or(pluginPage.filter)==pluginPage.filter){
+                    if(settingsOpen()&&page==pluginsPage&&pluginPage.gallery.installedShown()&&pluginFilterEdit)
                         SetWindowTextW(pluginFilterEdit,L"");
-                    pluginFilterDraft.reset(); // Also what that wrote.
+                    pluginPage.filterDraft.reset(); // Also what that wrote.
                 }
-                pluginFilter.clear();
+                pluginPage.filter.clear();
             }
             pluginFilesChanged(); // Also after a failure: the list may have been read while the folder was away.
         };
@@ -290,9 +290,9 @@ void App::removePlugin(const std::wstring& id) {
         L"プラグインの設定とウィジェットの配置は残ります。\n\n削除しますか？";
     if(MessageBoxW(tool,question.c_str(),L"プラグイン",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK||exiting)return;
     const std::wstring note=L"プラグインを削除しています…";
-    packageChanging=id;
+    pluginPage.packageChanging=id;
     notePackageWork(note);
-    pluginPageStale=true; // Its row says what is going on.
+    pluginPage.stale=true; // Its row says what is going on.
     refreshPluginPage(); // Before the work starts, as when one is added.
     startPackageWork(note,removingPill,[this,id,folder,profile](std::stop_token stop)->PluginPackageWork::Answer{
         std::wstring error;

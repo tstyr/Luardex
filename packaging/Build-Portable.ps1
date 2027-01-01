@@ -1,8 +1,10 @@
 param(
-    [string]$Binary = (Join-Path $PSScriptRoot '..\work\ninja\Release\Luardex.exe'),
+    [string]$Binary,
     [Parameter(Mandatory)][string]$Output
 )
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell leaves $PSScriptRoot empty in the defaults of a script with mandatory parameters.
+if (!$Binary) { $Binary = Join-Path $PSScriptRoot '..\work\ninja\Release\Luardex.exe' }
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 

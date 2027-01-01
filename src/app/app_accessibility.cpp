@@ -6,7 +6,7 @@ namespace dx {
 namespace {
 // The state is told apart from the name, so that a name stays the same while its state changes.
 std::wstring withoutState(std::wstring name) {
-    for(const std::wstring_view state:{L" オン",L" オフ"})
+    for(const std::wstring_view state:{L" オン",L" オフ",L" on",L" off"}) // As App::uiText() has them.
         if(name.ends_with(state)){name.resize(name.size()-state.size());break;}
     return name;
 }
@@ -64,8 +64,8 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
     }
     // The dots of the launcher on the whole screen: one page each, and the one on screen is selected.
     if(parent==tool&&launcherScreen()&&id>=gridDotId&&id<gridDotId+launcher::dotLimit)
-        return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(screenDots.text||id-gridDotId==gridOffset?STATE_SYSTEM_SELECTED:0)};
-    if(widgetPanel&&parent==widgetPanel){
+        return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(launcherUi.screenDots.text||id-gridDotId==launcherUi.gridOffset?STATE_SYSTEM_SELECTED:0)};
+    if(widgetUi.panel&&parent==widgetUi.panel){
         const bool chosen=GetPropW(control,L"DesktopExtension.SettingSelected")!=nullptr;
         if(id<20)return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(chosen?STATE_SYSTEM_SELECTED:0)};
         if(id>=40&&id<50)return {}; // A field, which has a name of its own.
@@ -91,7 +91,7 @@ std::vector<AccessibleText> App::paintedTexts(HWND window) {
     else if(window==listPane.window)paintList(memory);
     else if(window==mixerPane.window)paintMixer(memory);
     else if(window==noticePane.window)paintNotices(memory);
-    else if(window==pluginSampleWindow)paintPluginSample(memory,area);
+    else if(window==pluginPage.sampleWindow)paintPluginSample(memory,area);
     else drawTool(memory,area);
     DeleteDC(memory);
     std::vector<AccessibleText> texts;
@@ -116,19 +116,19 @@ std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
                 pane.motion={};
                 scrollSettings(pane,position);
             }});
-    if(window==gridViewport)
+    if(window==launcherUi.gridViewport)
         return answerScroll(window,w,l,{
             [this](HWND)->AccessibleScroll{
                 // The pages lie side by side for the eye; to a reader they are one list, a page high each.
                 if(launcherScreen()){
-                    const int page=std::max(1,static_cast<int>(height(gridPages.grid)));
-                    return {gridOffset*page,page,gridPages.pages()*page,page};
+                    const int page=std::max(1,static_cast<int>(height(launcherUi.gridPages.grid)));
+                    return {launcherUi.gridOffset*page,page,launcherUi.gridPages.pages()*page,page};
                 }
-                return {gridOffset,gridLayout.height,gridLayout.height+gridLayout.maximum(),std::max(1,gridLayout.height/4)};
+                return {launcherUi.gridOffset,launcherUi.gridLayout.height,launcherUi.gridLayout.height+launcherUi.gridLayout.maximum(),std::max(1,launcherUi.gridLayout.height/4)};
             },
             [this](HWND,int position){
                 if(launcherScreen()){
-                    const int page=std::max(1,static_cast<int>(height(gridPages.grid)));
+                    const int page=std::max(1,static_cast<int>(height(launcherUi.gridPages.grid)));
                     position=(position+page/2)/page;
                 }
                 scrollGrid(position,false);
@@ -158,7 +158,7 @@ std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
     if(const auto* item=mixerItemOf(window);item&&item->slider==window)return answerSlider(window,w,l);
     AccessibleReaders readers{[this](HWND hwnd){return accessibleTraits(hwnd);},nullptr};
     if(window==dropdown||window==tool||window==listPane.window||window==mixerPane.window||window==noticePane.window||
-        (window&&window==pluginSampleWindow))readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
+        (window&&window==pluginPage.sampleWindow))readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
     return answerAccessible(window,w,l,readers);
 }
 } // namespace dx

@@ -2,13 +2,13 @@
 
 namespace dx {
 HWND App::moduleButton(int module) const {
-    if(module==trayModule)return trayButtons.back().button;
+    if(module==trayModule)return trayUi.buttons.back().button;
     return module>0&&static_cast<size_t>(module)<=barItems.size()?barItems[module-1].button:nullptr;
 }
 
 void App::createTrayButtons() {
     for(int slot=0;slot<=trayIconSlots;++slot){
-        auto& item=trayButtons[slot];
+        auto& item=trayUi.buttons[slot];
         item.button=button(bar,slot==trayIconSlots?L"常駐アプリ":L"",trayButtonBase+slot,0,0,0);
         if(!item.button)continue;
         SetPropW(item.button,ui::surfaceHoverControl,reinterpret_cast<HANDLE>(1));
@@ -17,27 +17,27 @@ void App::createTrayButtons() {
 }
 
 void App::hoverTray(HWND control) {
-    if(control&&((!trayStarted&&!isLiveButton(control))||GetParent(control)!=bar||!GetPropW(control,ui::surfaceHoverControl)))control=nullptr;
-    if(trayHoverTarget==control)return;
-    trayHoverTarget=control;
+    if(control&&((!trayUi.started&&!isLiveButton(control))||GetParent(control)!=bar||!GetPropW(control,ui::surfaceHoverControl)))control=nullptr;
+    if(trayUi.hoverTarget==control)return;
+    trayUi.hoverTarget=control;
     KillTimer(bar,trayHoverTimer);
     hideTip(trayTip);
     if(control)SetTimer(bar,trayHoverTimer,420,nullptr);
 }
 
 void App::showTrayTip() {
-    const bool live=isLiveButton(trayHoverTarget);
-    if(!trayHoverTarget||(!trayStarted&&!live)||!IsWindowVisible(trayHoverTarget))return;
+    const bool live=isLiveButton(trayUi.hoverTarget);
+    if(!trayUi.hoverTarget||(!trayUi.started&&!live)||!IsWindowVisible(trayUi.hoverTarget))return;
     POINT cursor{};
     RECT bounds{};
     GetCursorPos(&cursor);
-    if(!GetWindowRect(trayHoverTarget,&bounds)||!PtInRect(&bounds,cursor))return;
+    if(!GetWindowRect(trayUi.hoverTarget,&bounds)||!PtInRect(&bounds,cursor))return;
     const auto top=WindowFromPoint(cursor);
-    if(!barSurface.isInputWindow(top)&&top!=trayHoverTarget)return;
-    if(live)trayTip.lines=liveTip(GetDlgCtrlID(trayHoverTarget)-liveButtonBase);
+    if(!barSurface.isInputWindow(top)&&top!=trayUi.hoverTarget)return;
+    if(live)trayTip.lines=liveTip(GetDlgCtrlID(trayUi.hoverTarget)-liveButtonBase);
     else{
-        const int slot=GetDlgCtrlID(trayHoverTarget)-trayButtonBase;
-        const auto* item=slot>=0&&slot<trayIconSlots?trayItem(traySlots[slot]):nullptr;
+        const int slot=GetDlgCtrlID(trayUi.hoverTarget)-trayButtonBase;
+        const auto* item=slot>=0&&slot<trayIconSlots?trayItem(trayUi.slots[slot]):nullptr;
         trayTip.lines={item?(item->help.empty()?item->name:item->help):L"常駐アプリ",L""};
     }
     placeTip(trayTip,bounds.left+width(bounds)/2,bounds.bottom+p(5),p(290));
@@ -45,47 +45,47 @@ void App::showTrayTip() {
 
 void App::syncTrayApps() {
     const bool enable=cfg.showTrayApps&&!safe;
-    if(enable==trayStarted)return;
-    trayStarted=enable;
-    if(enable)trayApps.start(bar,trayAppsReady);
+    if(enable==trayUi.started)return;
+    trayUi.started=enable;
+    if(enable)trayUi.apps.start(bar,trayAppsReady);
     else{
         if(requestedPanel==Panel::tray)setPanel(Panel::closed);
         hoverTray(nullptr);
-        trayApps.stop();
-        traySnapshot.reset();
+        trayUi.apps.stop();
+        trayUi.snapshot.reset();
     }
 }
 
 const TrayItem* App::trayItem(int index) const {
-    return traySnapshot&&index>=0&&static_cast<size_t>(index)<traySnapshot->items.size()?
-        &traySnapshot->items[index]:nullptr;
+    return trayUi.snapshot&&index>=0&&static_cast<size_t>(index)<trayUi.snapshot->items.size()?
+        &trayUi.snapshot->items[index]:nullptr;
 }
 
 int App::measureTrayButtons(int total,int maximum) {
-    for(auto& button:trayButtons)button.size=0;
-    const auto old=traySlots;
-    traySlots.fill(-1);
-    if(trayStarted&&total+p(38)<=maximum){
-        const int count=traySnapshot?static_cast<int>(traySnapshot->items.size()):0;
+    for(auto& button:trayUi.buttons)button.size=0;
+    const auto old=trayUi.slots;
+    trayUi.slots.fill(-1);
+    if(trayUi.started&&total+p(38)<=maximum){
+        const int count=trayUi.snapshot?static_cast<int>(trayUi.snapshot->items.size()):0;
         int slot=0;
         for(int index=0;index<count&&slot<trayIconSlots&&total+p(32)+p(38)<=maximum;++index){
             // Hidden icons stay in the list, as Windows keeps them off its taskbar too.
-            if(!traySnapshot->items[index].icon||traySnapshot->items[index].hidden)continue;
-            auto& button=trayButtons[slot];
+            if(!trayUi.snapshot->items[index].icon||trayUi.snapshot->items[index].hidden)continue;
+            auto& button=trayUi.buttons[slot];
             button.pos=total-p(barSpacing());
             button.size=p(32);
             total+=button.size;
-            traySlots[slot++]=index;
+            trayUi.slots[slot++]=index;
         }
-        auto& expand=trayButtons.back();
+        auto& expand=trayUi.buttons.back();
         expand.pos=total-p(barSpacing());
         expand.size=p(38);
         total+=expand.size;
     }
-    if(old!=traySlots)hoverTray(nullptr);
+    if(old!=trayUi.slots)hoverTray(nullptr);
     for(int slot=0;slot<trayIconSlots;++slot){
-        const auto* item=trayItem(traySlots[slot]);
-        const auto handle=trayButtons[slot].button;
+        const auto* item=trayItem(trayUi.slots[slot]);
+        const auto handle=trayUi.buttons[slot].button;
         const auto* caption=item?item->name.c_str():L"";
         if(handle&&windowText(handle)!=caption)SetWindowTextW(handle,caption);
     }
@@ -93,8 +93,8 @@ int App::measureTrayButtons(int total,int maximum) {
 }
 
 void App::updateTrayApps() {
-    const auto changed=trayApps.snapshot();
-    if(traySnapshot==changed)return;
+    const auto changed=trayUi.apps.snapshot();
+    if(trayUi.snapshot==changed)return;
     // A pressed control must not acquire another item's action while an Explorer update is applied.
     if(const auto capture=GetCapture()){
         const auto target=barSurface.isInputWindow(capture)?barSurface.pressedControl():
@@ -106,8 +106,8 @@ void App::updateTrayApps() {
             if(GetCapture()==capture)ReleaseCapture();
         }
     }
-    traySnapshot=changed;
-    const auto hovered=trayHoverTarget;
+    trayUi.snapshot=changed;
+    const auto hovered=trayUi.hoverTarget;
     hoverTray(nullptr);
     measureBar();
     if(hovered){
@@ -115,7 +115,7 @@ void App::updateTrayApps() {
         GetCursorPos(&cursor);
         if(childAt(bar,cursor)==hovered)hoverTray(hovered);
     }
-    for(const auto& item:trayButtons)if(item.button)InvalidateRect(item.button,nullptr,FALSE);
+    for(const auto& item:trayUi.buttons)if(item.button)InvalidateRect(item.button,nullptr,FALSE);
     if(panel==Panel::tray)layoutDropdown();
 }
 
@@ -152,31 +152,31 @@ bool taskbarInUse() {
 void App::showSystemTray() {
     setPanel(Panel::closed);
     // Only a taskbar that this app hid is hidden again, so one that was visible anyway stays.
-    const bool hideAgain=hideAfterPeek(shellHidden,temporaryTray,trayRestore.hideAfter)||trayPeek.active()||peekAfterRestore;
+    const bool hideAgain=hideAfterPeek(shellHidden,temporaryTray,trayRestore.hideAfter)||trayUi.peek.active()||peekAfterRestore;
     if(shellHidden||trayRestore.hideAfter||!taskbarVisible())taskbar(false,true);
-    else trayApps.refresh();
+    else trayUi.apps.refresh();
     if(hideAgain&&trayRestore.pending)peekAfterRestore=true;
-    else if(hideAgain){trayPeek.start(ticks());SetTimer(bar,trayPeekTimer,400,nullptr);}
+    else if(hideAgain){trayUi.peek.start(ticks());SetTimer(bar,trayPeekTimer,400,nullptr);}
 }
 
 void App::updateTrayPeek() {
-    if(!trayPeek.active()||exiting){KillTimer(bar,trayPeekTimer);return;}
+    if(!trayUi.peek.active()||exiting){KillTimer(bar,trayPeekTimer);return;}
     // Full-screen apps and a locked session are left alone until they are gone.
-    if(!trayPeek.update(full||taskbarInUse(),ticks()))return;
+    if(!trayUi.peek.update(full||taskbarInUse(),ticks()))return;
     KillTimer(bar,trayPeekTimer);
     taskbar(true);
 }
 
 void App::activateTrayItem(const TrayItem& item) {
     // A hidden icon is opened from the standard list of hidden icons, on the taskbar shown for it.
-    if(item.hidden){showSystemTray();trayApps.openHiddenIcons();return;}
+    if(item.hidden){showSystemTray();trayUi.apps.openHiddenIcons();return;}
     if(!item.invokable){showSystemTray();return;}
-    trayApps.invoke(item);
+    trayUi.apps.invoke(item);
     setPanel(Panel::closed);
 }
 
 void App::trayBarCommand(int slot) {
-    if(!trayStarted||full)return;
+    if(!trayUi.started||full)return;
     hoverTray(nullptr);
     if(slot==trayIconSlots){
         RECT bounds{};
@@ -185,23 +185,23 @@ void App::trayBarCommand(int slot) {
         return;
     }
     if(slot>=0&&slot<trayIconSlots)
-        if(const auto* item=trayItem(traySlots[slot]))activateTrayItem(*item);
+        if(const auto* item=trayItem(trayUi.slots[slot]))activateTrayItem(*item);
 }
 
 void App::trayPanelCommand(int id,int event) {
-    if(event!=BN_CLICKED||requestedPanel!=Panel::tray||!trayStarted)return;
+    if(event!=BN_CLICKED||requestedPanel!=Panel::tray||!trayUi.started)return;
     if(id==trayNative){showSystemTray();return;}
     if(id==trayPrev||id==trayNext){
-        trayPage+=id==trayPrev?-1:1;
+        trayUi.page+=id==trayPrev?-1:1;
         layoutDropdown();
         return;
     }
-    if(id>=trayRowFirst&&id<trayRowFirst+trayPageRows)
-        if(const auto* item=trayItem(trayPage*trayPageRows+id-trayRowFirst))activateTrayItem(*item);
+    if(id>=trayRowFirst&&id<trayRowFirst+trayUi.pageRows)
+        if(const auto* item=trayItem(trayUi.page*trayUi.pageRows+id-trayRowFirst))activateTrayItem(*item);
 }
 
 bool App::trayContextMenu(HWND parent,HWND child,LPARAM position) {
-    if(!trayStarted||!child||GetParent(child)!=parent)return false;
+    if(!trayUi.started||!child||GetParent(child)!=parent)return false;
     const int id=GetDlgCtrlID(child);
     const bool trayBar=parent==bar&&id>=trayButtonBase&&id<=trayButtonBase+trayIconSlots;
     const bool trayRow=parent==dropdown&&panel==Panel::tray&&id>=detail+trayRowFirst&&id<detail+trayRowFirst+trayRows;
@@ -223,10 +223,10 @@ bool App::trayContextMenu(HWND parent,HWND child,LPARAM position) {
 }
 
 void App::layoutTrayPanel(int w,int h) {
-    const int count=traySnapshot?static_cast<int>(traySnapshot->items.size()):0;
-    trayPageRows=std::clamp((h-p(96))/std::max(1,p(34)),0,trayRows);
-    const int lastPage=count&&trayPageRows?(count-1)/trayPageRows:0;
-    trayPage=std::clamp(trayPage,0,lastPage);
+    const int count=trayUi.snapshot?static_cast<int>(trayUi.snapshot->items.size()):0;
+    trayUi.pageRows=std::clamp((h-p(96))/std::max(1,p(34)),0,trayRows);
+    const int lastPage=count&&trayUi.pageRows?(count-1)/trayUi.pageRows:0;
+    trayUi.page=std::clamp(trayUi.page,0,lastPage);
     const auto place=[&](int id,int x,int y,int width,int height,bool visible){
         const auto control=GetDlgItem(dropdown,detail+id);
         if(!control)return;
@@ -234,14 +234,14 @@ void App::layoutTrayPanel(int w,int h) {
         SetWindowPos(control,nullptr,x,y,width,height,SWP_NOACTIVATE|SWP_NOZORDER|SWP_SHOWWINDOW);
     };
     for(int row=0;row<trayRows;++row){
-        const auto* item=row<trayPageRows?trayItem(trayPage*trayPageRows+row):nullptr;
+        const auto* item=row<trayUi.pageRows?trayItem(trayUi.page*trayUi.pageRows+row):nullptr;
         const auto control=GetDlgItem(dropdown,detail+trayRowFirst+row);
         if(item&&control&&windowText(control)!=item->name)SetWindowTextW(control,item->name.c_str());
         place(trayRowFirst+row,p(12),p(46)+row*p(34),std::max(1,w-p(24)),p(32),item);
         if(item&&control)InvalidateRect(control,nullptr,FALSE);
     }
-    EnableWindow(GetDlgItem(dropdown,detail+trayPrev),trayPage>0);
-    EnableWindow(GetDlgItem(dropdown,detail+trayNext),trayPage<lastPage);
+    EnableWindow(GetDlgItem(dropdown,detail+trayPrev),trayUi.page>0);
+    EnableWindow(GetDlgItem(dropdown,detail+trayNext),trayUi.page<lastPage);
     place(trayPrev,w-p(84),p(12),p(32),p(32),lastPage>0);
     place(trayNext,w-p(50),p(12),p(32),p(32),lastPage>0);
     const auto native=GetDlgItem(dropdown,detail+trayNative);
@@ -250,17 +250,17 @@ void App::layoutTrayPanel(int w,int h) {
 
 void App::drawTrayPanel(HDC dc,RECT area) {
     const auto color=palette();
-    const int count=traySnapshot?static_cast<int>(traySnapshot->items.size()):0;
-    const int pages=trayPageRows?std::max(1,(count+trayPageRows-1)/trayPageRows):1;
+    const int count=trayUi.snapshot?static_cast<int>(trayUi.snapshot->items.size()):0;
+    const int pages=trayUi.pageRows?std::max(1,(count+trayUi.pageRows-1)/trayUi.pageRows):1;
     drawPanelTitle(dc,L"常駐アプリ",area.right-p(pages>1?146:ui::panelInset));
     if(pages>1){
-        const auto page=std::to_wstring(trayPage+1)+L" / "+std::to_wstring(pages);
+        const auto page=std::to_wstring(trayUi.page+1)+L" / "+std::to_wstring(pages);
         ui::label(dc,page,{area.right-p(145),p(12),area.right-p(90),p(43)},smallFont,color.quiet,
             DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
     }
     if(!count){
-        const auto message=!traySnapshot?L"通知領域を確認しています":
-            traySnapshot->available?L"取得できる常駐アプリがありません":L"Windows の通知領域を表示して確認してください";
+        const auto message=!trayUi.snapshot?L"通知領域を確認しています":
+            trayUi.snapshot->available?L"取得できる常駐アプリがありません":L"Windows の通知領域を表示して確認してください";
         surfaceText(dc,message,{p(20),p(45),area.right-p(20),p(81)},smallFont,color.quiet);
     }
 }
@@ -293,7 +293,7 @@ bool App::drawTrayButton(const DRAWITEMSTRUCT& item,HWND parent,COLORREF backgro
             const int d=p(3);
             const auto ink=expanded?color.accent:color.quiet;
             for(int offset:{-6,0,6})ui::card(dc,symbolAt(x+p(offset)-d/2,middle-d/2,d),d,ink);
-        }else if(const auto* entry=trayItem(traySlots[slot]);entry&&entry->icon){
+        }else if(const auto* entry=trayItem(trayUi.slots[slot]);entry&&entry->icon){
             const int size=p(18);
             entry->icon->draw(dc,symbolAt((width(r)-size)/2,(height(r)-size)/2,size),iconColors);
         }
@@ -306,7 +306,7 @@ bool App::drawTrayButton(const DRAWITEMSTRUCT& item,HWND parent,COLORREF backgro
             DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     }else if(panelId==trayNative){
         drawPanelLink(dc,box,windowText(item.hwndItem),pressed||hover,focused);
-    }else if(const auto* entry=trayItem(trayPage*trayPageRows+panelId-trayRowFirst)){
+    }else if(const auto* entry=trayItem(trayUi.page*trayUi.pageRows+panelId-trayRowFirst)){
         const int size=p(18);
         if(entry->icon)entry->icon->draw(dc,symbolAt(p(ui::rowInset),middle-size/2,size),iconColors);
         const int mark=entry->hidden?p(52):0;

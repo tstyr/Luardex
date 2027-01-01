@@ -42,20 +42,20 @@ void App::buildSettings() {
     if(page!=settingsBuiltPage)settingsBody.scroll=0;
     // Leaving the page drops an open plugin editor: the page is not refreshed while one is open.
     if(page!=pluginsPage){
-        pluginEditId.clear();
-        pluginDetailId.clear();
-        pluginFilter.clear();
-        pluginFilterDraft.reset();
+        pluginPage.editId.clear();
+        pluginPage.detailId.clear();
+        pluginPage.filter.clear();
+        pluginPage.filterDraft.reset();
         leaveGallery();
     }
-    if(pluginEditId.empty())pluginEditWidget.clear();
+    if(pluginPage.editId.empty())pluginPage.editWidget.clear();
     // The plugins folder is read again when the page is opened or its files may have changed; what was read is
     // dropped when another page is shown.
-    if(page!=pluginsPage||page!=settingsBuiltPage||pluginPageStale)forgetPluginList();
-    pluginPageStale=false;
+    if(page!=pluginsPage||page!=settingsBuiltPage||pluginPage.stale)forgetPluginList();
+    pluginPage.stale=false;
     settingsBuiltPage=page;
     settingsRows.clear();settingsLinks.clear();pluginFilterEdit=nullptr;
-    pluginSampleWindow=nullptr;pluginSample.reset();
+    pluginPage.sampleWindow=nullptr;pluginPage.sample.reset();
     // A page left when the debug menu was hidden in another way falls back to the first.
     if(page>=settingsPageCount())page=0;
     for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),0,1,0))
@@ -102,8 +102,8 @@ void App::rebuildPluginPage() {
     }
     settingsBody.motion={};
     settingsRows.clear();pluginFilterEdit=nullptr;
-    if(pluginPageStale)forgetPluginList(); // As in buildSettings().
-    pluginPageStale=false;
+    if(pluginPage.stale)forgetPluginList(); // As in buildSettings().
+    pluginPage.stale=false;
     SettingsPageBuilder builder{*this};
     builder.kept=box;
     builder.plugins();
@@ -224,7 +224,7 @@ void App::layoutSettings() {
         plans.push_back(ui::planSettingsRow({row.columns,tall,wantsOf(row)},content,grid,
             [&](size_t at,int room) {
                 const auto control=row.controls[at];
-                if(control&&control==pluginSampleWindow)return pluginSampleHeight(room);
+                if(control&&control==pluginPage.sampleWindow)return pluginSampleHeight(room);
                 if(!isClass(control,L"STATIC"))return grid.control;
                 const auto text=windowText(control);
                 // An empty text still takes its line, so that what arrives later has a place.
