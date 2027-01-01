@@ -159,8 +159,10 @@ void App::timer(UINT_PTR id) {
         retryTaskbarRestore();refreshRestoreNote();
         break;
     case trayHideCheckTimer:
-        if(shellHidden&&!trayRestore.pending&&!sessionEnding)recovery.hideTuckedTaskbar(true);
-        else trayHideChecks=0;
+        if(shellHidden&&!trayRestore.pending&&!sessionEnding){
+            const bool used=taskbarInUse(true);
+            trayHideWaits=!recovery.hideTuckedTaskbar(!used,false)||used;
+        }else trayHideChecks=0;
         if(--trayHideChecks<=0)KillTimer(bar,trayHideCheckTimer);
         break;
     case dockSpaceTimer:updateDockSpace();break;
@@ -190,7 +192,11 @@ void App::timer(UINT_PTR id) {
         }
         if(recheckRestoredSpace())trayRestore.begin(false);
         if(trayRestore.pending){if(!trayRestoreSoon)retryTaskbarRestore();}
-        else if(shellHidden)recovery.hideTuckedTaskbar();
+        else if(shellHidden){
+            const bool again=trayHideWaits&&trayHideChecks<=0&&!taskbarInUse(true);
+            const bool done=recovery.hideTuckedTaskbar(again);
+            if(again)trayHideWaits=!done;
+        }
         refreshRestoreNote();
         if(!firstVideo.empty()&&wallpaper&&wallpaper->prepared())openFirstVideo(); // Its message did not come.
         if(cfg.showMetrics||cfg.shows(BuiltInWidget::stats)||panel==Panel::monitor)metrics.sample();

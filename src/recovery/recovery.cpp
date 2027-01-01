@@ -226,42 +226,44 @@ bool Recovery::releaseTaskbarSpace() {
     log(released ? L"Taskbar space released under guard" : L"Taskbar space unchanged");
     return released;
 }
-void Recovery::hideTuckedTaskbar(bool afterInitialHide) {
-    const auto needsHide = [afterInitialHide](HWND window) {
+bool Recovery::hideTuckedTaskbar(bool slidOutToo, bool counted) {
+    const auto needsHide = [slidOutToo](HWND window) {
         return tuckedAway(window) ||
-            (afterInitialHide && IsWindowVisible(window) && taskbarClass(window, true));
+            (slidOutToo && IsWindowVisible(window) && taskbarClass(window, true));
     };
     // Window checks first, so that the usual call costs no lock and no file access.
     bool visible = false;
     for (const auto name : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"})
         for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, name, nullptr)) != nullptr;)
             visible = visible || needsHide(window);
-    if (!visible || !healthy()) return;
+    if (!visible || !healthy()) return true;
     // A restore holds this lock and removes the journal when it is done, so it cannot be undone here.
     JournalLock lock(0);
     const auto path = journal();
-    if (!lock.locked || path.empty()) return;
+    if (path.empty()) return true;
+    if (!lock.locked) return false;
     const auto contents = readJournal(path);
-    if (contents.status != JournalStatus::complete) return;
+    if (contents.status != JournalStatus::complete) return contents.status != JournalStatus::unreadable;
     // Only recorded trays: a restore would not bring back any other one.
     for (const Tray& tray : contents.trays) {
         const HWND window = reinterpret_cast<HWND>(tray.window);
-        if (needsHide(window) && stillRecorded(tray) && !ShowWindowAsync(window, SW_HIDE) && afterInitialHide)
+        if (needsHide(window) && stillRecorded(tray) && !ShowWindowAsync(window, SW_HIDE) && slidOutToo)
             log(L"Unable to hide a taskbar again after startup");
     }
-    if (!additionsLeft_) return;
+    if (!additionsLeft_) return true;
     std::vector<Tray> late;
     for (const HWND window : trays()) {
         if (needsHide(window) && std::none_of(contents.trays.begin(), contents.trays.end(),
             [&](const Tray& tray) { return reinterpret_cast<HWND>(tray.window) == window; })) late.push_back(stamp(window));
     }
-    if (late.empty()) return;
-    --additionsLeft_;
+    if (late.empty()) return true;
+    if (counted) --additionsLeft_;
     const bool hidden = addToJournalAndHide(contents.trays, late,
         [&](const std::string& bytes) { return atomicWrite(path, bytes); },
         stillRecorded, [this] { return healthy(); },
         [](const Tray& tray) { return ShowWindowAsync(reinterpret_cast<HWND>(tray.window), SW_HIDE) != FALSE; });
     log(hidden ? L"A taskbar that appeared late was recorded and hidden" : L"A taskbar that appeared late stays");
+    return hidden;
 }
 bool Recovery::hideTaskbar() {
     if (!healthy()) return false;

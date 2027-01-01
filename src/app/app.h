@@ -97,6 +97,9 @@
 struct IAccPropServices;
 
 namespace dx {
+// Whether the pointer, a menu or a shell flyout still needs the standard taskbar. visibleOnly: the pointer where a hidden
+// one would be does not count.
+bool taskbarInUse(bool visibleOnly=false);
 bool updaterRunning();                 // Whether any updater is at work, this program's or another.
 const wchar_t* updateChannelName(int channel);
 class ControlMoves;
@@ -214,6 +217,7 @@ private:
     RestoredSpace restoredSpace;
     bool peekAfterRestore{},trayRestoreSoon{};
     int trayHideChecks{}; // Left of trayHideCheckTimer.
+    bool trayHideWaits{}; // A taskbar was in use or could not be recorded at the last of them: each tick tries again.
     TaskbarRestore::Status restoreNote{}; // What the recovery page shows.
     WindowTracker tracker;
     Metrics metrics;
