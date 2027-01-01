@@ -199,6 +199,8 @@ inline std::wstring_view uiEnglish(std::wstring_view text) {
         {L"プライバシーシールドで本文を隠しています",L"Text hidden by Privacy Shield"},
         {L"プライバシー保護中",L"Hidden by Privacy Shield"},
         {L"画面共有中は内容を非表示にしています",L"Contents are hidden while the screen is shared"},
+        {L"作業",L"Task"}, {L"返事待ち",L"Waiting"}, {L"完了",L"Done"}, {L"失敗",L"Failed"},
+        {L"クリックで作業の一覧を表示",L"Click to list the tasks"},
         {L"マイクを使用中",L"Microphone in use"}, {L"マイクはミュート中",L"Microphone muted"}, {L"アプリ",L"App"},
         {L"クリックでミュート",L"Click to mute"}, {L"クリックでミュートを解除",L"Click to unmute"},
         {L"続きは表示していません",L"The rest is not shown"}, {L"選択肢",L"Choices"},

@@ -17,12 +17,12 @@ inline constexpr wchar_t settingsPaneClass[] = L"DesktopExtension.SettingsViewpo
 inline constexpr wchar_t developmentBarProperty[] = L"DesktopExtension.DevelopmentProfile";
 inline constexpr wchar_t instanceMutex[] = L"Local\\DesktopExtension.ShellHost";
 // A running instance receives routes by number, so new names go at the end.
-inline constexpr std::array<std::wstring_view,30> routes{L"settings",L"search",L"apps",L"control",L"media",
+inline constexpr std::array<std::wstring_view,31> routes{L"settings",L"search",L"apps",L"control",L"media",
     L"notifications",L"wallpaper",L"weather",L"monitor",L"mixer",L"gallery",L"dock",
     L"settings-general",L"settings-appearance",L"settings-bar",L"settings-dock",L"settings-wallpaper",
     L"settings-widgets",L"settings-media",L"settings-notifications",L"settings-weather",L"settings-monitor",
     L"settings-shortcuts",L"settings-performance",L"settings-recovery",L"settings-about",L"calendar",
-    L"settings-plugins",L"settings-launcher",L"plugin-store"};
+    L"settings-plugins",L"settings-launcher",L"plugin-store",L"activity"};
 inline unsigned routeNumber(const std::wstring& name) {
     auto found=std::find(routes.begin(),routes.end(),name);
     return found==routes.end()?0u:static_cast<unsigned>(found-routes.begin())+1;
@@ -39,6 +39,7 @@ inline constexpr UINT imeStatusReady=WM_APP+34;
 inline constexpr UINT noticeIconsReady=WM_APP+54; // Icons for the cards of the notification panel.
 inline constexpr UINT micReady=WM_APP+58; // Another app uses the microphone, or no longer does.
 inline constexpr UINT captureReady=WM_APP+59; // The programs that run have been looked through for the privacy shield.
+inline constexpr UINT activityArrived=WM_APP+61; // --activity of another process has told of a task.
 inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36,bluetoothReady=WM_APP+38,outputsReady=WM_APP+39;
 // videoDeviceReady: the video wallpaper of the start can open now.
 inline constexpr UINT videoDeviceReady=WM_APP+52;
@@ -73,6 +74,7 @@ inline constexpr UINT_PTR searchAskTimer=44; // Files and plugins are asked for 
 inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.
 inline constexpr UINT_PTR captureTimer=45; // Once, for a change of the windows soon after the last look for recordings.
 inline constexpr UINT_PTR storeTimer=46; // While the window of the plugin store arrives or leaves.
+inline constexpr UINT_PTR activityTimer=47; // Once, when the pill of a task that is over goes or one is forgotten.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
 inline constexpr UINT openWidgetFieldLater=WM_APP+55; // To a widget: the field that was pressed is to be typed in.
 inline constexpr UINT stackStepLater=WM_APP+60; // To a widget in a stack: the one lParam places further on comes to the front.

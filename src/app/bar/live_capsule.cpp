@@ -11,8 +11,7 @@ constexpr ULONGLONG captureLookGap=2000; // Windows can come and go far more oft
 }
 
 void App::createLiveButtons() {
-    liveUi.buttons[activityPill].button=child(bar,L"STATIC",L"",liveButtonBase+activityPill,0,0,0,0,SS_OWNERDRAW,false);
-    for(const int slot:{micPill,shieldPill}){
+    for(const int slot:{activityPill,micPill,shieldPill}){
         const auto handle=button(bar,L"",liveButtonBase+slot,0,0,0);
         liveUi.buttons[slot].button=handle;
         if(!handle)continue;
@@ -64,7 +63,8 @@ std::array<std::wstring,2> App::liveTip(int slot) const {
         return {uiText(L"プライバシーシールド")+L": "+uiText(state),
             uiText(liveUi.privacy.active()?L"クリックで通知の本文を表示":L"クリックで通知の本文を隠す")};
     }
-    return {activityText(liveUi.activity),{}};
+    const auto others=liveUi.tasks.others(liveUi.tasks.shown(ticks()));
+    return {activityText(liveUi.activity)+(others?L" +"+std::to_wstring(others):std::wstring{}),uiText(L"クリックで作業の一覧を表示")};
 }
 
 // The texts of the controls are what a screen reader says of them.
@@ -80,14 +80,6 @@ void App::refreshLiveButton(int slot,bool measure) {
         else if(trayTip.window&&IsWindowVisible(trayTip.window))showTrayTip();
     }
     InvalidateRect(handle,nullptr,FALSE);
-}
-
-// Shows a task on the bar until it is called with an empty one. The caller reports progress as it is made;
-// nothing here asks for it.
-void App::setActivity(ActivityPill next) {
-    const auto change=activityChange(liveUi.activity,next);
-    liveUi.activity=std::move(next);
-    if(change!=ActivityChange::none)refreshLiveButton(activityPill,change==ActivityChange::layout);
 }
 
 void App::micChanged() {
@@ -189,6 +181,10 @@ std::wstring App::noticeBody(const Notice& notice,bool hide) const {
 
 void App::pressLive(int slot) {
     hoverTray(nullptr);
+    if(slot==activityPill){
+        const bool open=requestedPanel==Panel::control&&activityPage();
+        setPanel(open?Panel::closed:Panel::control,0,open?ControlPage::overview:ControlPage::activity);
+    }
     if(slot==shieldPill)togglePrivacyShield();
     if(slot==micPill)for(const auto& key:micToggleKeys(*liveUi.micNow))liveUi.mic.toggleMute(key);
 }
@@ -201,7 +197,14 @@ void App::drawLiveButton(const ButtonPaint& paint) {
     if(slot==activityPill){
         const auto percent=activityPercent(liveUi.activity);
         const int line=p(3),middle=height(r)/2;
-        ui::label(dc,activityText(liveUi.activity),{p(6),0,r.right-p(6),percent?r.bottom-p(6):r.bottom},smallFont,c.text,
+        if(paint.pressed||paint.focused){
+            auto box=paint.cardBox;
+            box.top+=p(3);box.bottom-=p(3);
+            ui::card(dc,box,p(ui::groupRadius),paint.pressed?c.hover:CLR_INVALID,paint.focused?c.focus:CLR_INVALID);
+        }
+        // The words say it too, so the colour is not needed to tell.
+        const auto tint=liveUi.activityTone==ActivityState::waiting?c.accent:c.text;
+        ui::label(dc,activityText(liveUi.activity),{p(6),0,r.right-p(6),percent?r.bottom-p(6):r.bottom},smallFont,tint,
             DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
         if(percent)ui::progress(dc,{p(8),middle+p(9),r.right-p(8),middle+p(9)+line},*percent,c,false);
         return;

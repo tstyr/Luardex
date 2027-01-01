@@ -18,6 +18,7 @@ add_executable(DesktopExtension WIN32
   src/app/app_wallpaper.cpp
   src/app/bar/bar.cpp
   src/app/bar/live_capsule.cpp
+  src/app/panels/activity_page.cpp
   src/app/main.cpp
   src/app/panels/media.cpp src/app/panels/media_wave.cpp src/app/panels/control_center.cpp src/app/panels/wallpaper_panel.cpp
   src/app/panels/panel_content.cpp src/app/panels/mixer_panel.cpp

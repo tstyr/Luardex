@@ -689,6 +689,14 @@ private:
     std::array<std::wstring,2> liveTip(int slot) const;
     void refreshLiveButton(int slot,bool measure);
     void setActivity(ActivityPill next);
+    bool receiveActivity(const COPYDATASTRUCT& data);
+    void takeActivities();
+    ActivityPill activityPillNow() const;
+    void activityChanged();
+    void showActivities();
+    void activityPressed(const ListRow& pressed);
+    void clearEndedActivities();
+    bool activityPage() const {return panel==Panel::control&&controlPage==ControlPage::activity;}
     void micChanged();
     void updatePrivacyShield();
     void captureLooked();
@@ -1277,7 +1285,7 @@ private:
     void audioChanged(HWND control);
     // The pages of the control panel that are a list (panels/list_pane.cpp).
     ListPane listPane;
-    bool listPage() const {return networkPage()||outputPage()||bluetoothPage()||quickActionPage();}
+    bool listPage() const {return networkPage()||outputPage()||bluetoothPage()||quickActionPage()||activityPage();}
     int listPaneHeight() const;
     SIZE listPanelSize() const;
     void listWidgets(const wchar_t* title);

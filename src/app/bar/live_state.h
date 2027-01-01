@@ -4,6 +4,7 @@
 #include "app/app_types.h"
 #include "app/bar/activity_pill.h"
 #include "core/common.h"
+#include "services/activity_list.h"
 #include "services/mic_monitor.h"
 #include "services/privacy_shield.h"
 #include <array>
@@ -14,6 +15,7 @@
 #include <vector>
 
 namespace dx {
+inline constexpr wchar_t activityCommandSource[]=L"command"; // ActivityItem::source of what --activity tells.
 
 // A look at every process can take long enough to be seen, so the regular ones happen on another thread.
 struct CaptureLook {
@@ -26,7 +28,10 @@ struct CaptureLook {
 
 struct LiveUi {
     std::array<BarItem,livePills> buttons;
-    ActivityPill activity;
+    ActivityList tasks;
+    std::vector<ActivityUpdate> arrived; // From another process, until activityArrived.
+    ActivityPill activity;               // As the bar shows it, made of the tasks.
+    ActivityState activityTone{};
     MicMonitor mic; // Open while the app runs, except in safe mode.
     std::shared_ptr<const MicSnapshot> micNow{std::make_shared<MicSnapshot>()};
     PrivacyShield privacy;

@@ -54,6 +54,18 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
         if(existing&&!matchesProfile(existing))return 4;
         if(existing)return PostMessageW(existing,openSurface,route,0)?0:3;
     }
+    // For scripts: it never starts the app, and nothing but the exit code tells that none runs.
+    if(!args.empty()&&args[0]==L"--activity"){
+        const auto update=parseActivity({args.begin()+1,args.end()});
+        if(!update)return 2;
+        const auto existing=FindWindowW(barClass,nullptr);
+        if(!existing)return 3;
+        if(!matchesProfile(existing))return 4;
+        const auto packed=packActivity(*update);
+        COPYDATASTRUCT data{activityMessage,static_cast<DWORD>(packed.size()*sizeof(wchar_t)),const_cast<wchar_t*>(packed.data())};
+        DWORD_PTR taken{};
+        return SendMessageTimeoutW(existing,WM_COPYDATA,0,reinterpret_cast<LPARAM>(&data),SMTO_ABORTIFHUNG,2000,&taken)&&taken?0:3;
+    }
     if(args.size()==1&&args[0]==L"--exit"){
         const int result=requestExit(barClass,instanceMutex,matchesProfile,10000);
         if(result==3)log(L"Exit request was not confirmed");
