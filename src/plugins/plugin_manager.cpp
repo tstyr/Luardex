@@ -597,7 +597,10 @@ void PluginManager::run() {
                             }
                             ~Listening() {
                                 std::lock_guard lock(manager.mutex_);
+                                const bool watched=manager.networkListeners_!=0;
                                 follow({});
+                                // The change of the state was told before this: the application still watched then.
+                                if(watched&&!manager.networkListeners_&&manager.changed_)manager.changed_();
                             }
                         };
                         Listening* listening=nullptr; // Set while the process runs.

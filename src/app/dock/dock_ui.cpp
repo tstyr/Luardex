@@ -16,8 +16,7 @@ void App::refreshWindows() {
         if(!record.path.empty())running.emplace_back(record.path,record.hwnd);
     struct MinimizedContext { std::vector<std::pair<std::wstring,HWND>>& list; } context{running};
     EnumWindows([](HWND hwnd,LPARAM args)->BOOL {
-        if(!IsWindowVisible(hwnd)||!IsIconic(hwnd)||GetWindow(hwnd,GW_OWNER)||
-            (GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_TOOLWINDOW))return TRUE;
+        if(!minimizedApp(hwnd))return TRUE;
         DWORD pid{},cloaked{};GetWindowThreadProcessId(hwnd,&pid);
         DwmGetWindowAttribute(hwnd,DWMWA_CLOAKED,&cloaked,sizeof(cloaked));
         if(pid!=GetCurrentProcessId()&&!cloaked){

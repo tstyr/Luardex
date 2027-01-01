@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/tool/settings_choices.h"
 #include "app/tool/settings_pane.h"
+#include "app/tool/settings_paint.h"
 // How the settings window draws its texts, its buttons and the preview of a plugin.
 
 namespace dx {
@@ -23,32 +24,34 @@ std::pair<COLORREF,COLORREF> heroSurface(const ui::Theme& c,int tile,bool light)
     return {ui::mix(c.card,colour,light?.20:.46),ui::mix(c.card,colour,light?.08:.22)};
 }
 }
-void App::drawSettingsHero(HDC dc,RECT area) const {
+void App::drawSettingsHero(HDC dc,RECT area,int tile) const {
     const auto c=palette();
     const int radius=p(frame::cardRadius);
     if(highContrast()){ui::card(dc,area,radius,c.card,c.line);return;}
-    const auto [top,bottom]=heroSurface(c,settingsBody.heroTile,lightTheme());
+    const auto [top,bottom]=heroSurface(c,tile,lightTheme());
     ui::shadedCard(dc,area,radius,top,bottom);
 }
 COLORREF App::settingsUnder(HWND control) const {
     const auto c=palette();
-    if(GetParent(control)!=settingsBody.window)return c.card;
-    POINT origin{};MapWindowPoints(control,settingsBody.window,&origin,1);
+    const auto* pane=pagePane(GetParent(control));
+    if(!pane)return c.card;
+    POINT origin{};MapWindowPoints(control,pane->window,&origin,1);
     // The top of the surface is the end that is nearer to the text in both themes.
-    if(PtInRect(&settingsBody.hero,origin))
-        return highContrast()?c.card:heroSurface(c,settingsBody.heroTile,lightTheme()).first;
-    const auto& groups=settingsBody.sections;
+    if(PtInRect(&pane->hero,origin))
+        return highContrast()?c.card:heroSurface(c,pane->heroTile,lightTheme()).first;
+    const auto& groups=pane->sections;
     return std::any_of(groups.begin(),groups.end(),[&](const RECT& group){return PtInRect(&group,origin)!=FALSE;})?
         c.card:settingsGround();
 }
 void App::paintSettingsUnder(HDC dc,HWND control,const RECT& client) const {
     ui::fill(dc,client,settingsUnder(control));
-    if(highContrast()||GetParent(control)!=settingsBody.window)return;
-    POINT origin{};MapWindowPoints(control,settingsBody.window,&origin,1);
-    if(!PtInRect(&settingsBody.hero,origin))return;
-    auto area=settingsBody.hero;
+    const auto* pane=pagePane(GetParent(control));
+    if(highContrast()||!pane)return;
+    POINT origin{};MapWindowPoints(control,pane->window,&origin,1);
+    if(!PtInRect(&pane->hero,origin))return;
+    auto area=pane->hero;
     OffsetRect(&area,-origin.x,-origin.y);
-    drawSettingsHero(dc,area);
+    drawSettingsHero(dc,area,pane->heroTile);
 }
 
 LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
@@ -94,14 +97,7 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
         EndPaint(hwnd,&ps);
         return 0;
     }
-    if(msg==WM_SETTEXT&&IsWindowVisible(hwnd)){
-        // The native STATIC normally repaints outside WM_PAINT after setting text.
-        SendMessageW(hwnd,WM_SETREDRAW,FALSE,0);
-        const auto result=DefSubclassProc(hwnd,msg,w,l);
-        SendMessageW(hwnd,WM_SETREDRAW,TRUE,0);
-        InvalidateRect(hwnd,nullptr,FALSE);
-        return result;
-    }
+    if(msg==WM_SETTEXT)return storeControlText(hwnd,reinterpret_cast<const wchar_t*>(l));
     if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,settingLabelSkin,key);
     return DefSubclassProc(hwnd,msg,w,l);
 }
@@ -115,20 +111,20 @@ ViewMetrics sampleMetrics(ViewMetrics sizes) {
 }
 }
 int App::pluginSampleHeight(int width) {
-    if(!pluginSample)return 0;
+    if(!pluginPage.sample)return 0;
     const int pad=p(widgetPadding),wide=std::min(width,p(ui::settingsFrame::sampleWidest));
-    return ui::settingsSampleHeight(layoutPluginView(*pluginSample,std::max(0,wide-2*pad),
+    return ui::settingsSampleHeight(layoutPluginView(*pluginPage.sample,std::max(0,wide-2*pad),
         sampleMetrics(viewMetrics())).height,pad,p(ui::settingsFrame::sampleTallest));
 }
 void App::paintPluginSample(HDC dc,const RECT& client) {
     const auto c=palette();
     ui::fill(dc,client,c.card);
-    if(!pluginSample)return;
+    if(!pluginPage.sample)return;
     const int pad=p(widgetPadding);
     RECT face=client;
     face.right=std::min<LONG>(client.right,client.left+p(ui::settingsFrame::sampleWidest));
     ui::widgetSurface(dc,face,p(ui::widgetRadius),c.base,ui::widgetShade(c.base,lightTheme()),c.line,RGB(255,255,255),highContrast());
-    const auto layout=layoutPluginView(*pluginSample,std::max(0,static_cast<int>(width(face))-2*pad),
+    const auto layout=layoutPluginView(*pluginPage.sample,std::max(0,static_cast<int>(width(face))-2*pad),
         sampleMetrics(viewMetrics()));
     RECT inner={face.left+pad,face.top+pad,face.right-pad,face.bottom-pad},note=inner;
     const bool cut=ui::settingsSampleCut(layout.height,pad,p(ui::settingsFrame::sampleTallest));
@@ -163,6 +159,7 @@ LRESULT CALLBACK App::pluginSampleSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
 
 // The native cue of an empty field is too faint on a dark one.
 LRESULT CALLBACK App::settingsCueSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    if(msg==WM_ERASEBKGND&&GetWindowTextLengthW(hwnd)==0)return 1; // The cue covers the whole field.
     if((msg==WM_PAINT||msg==WM_PRINTCLIENT)&&GetWindowTextLengthW(hwnd)==0){
         const auto& app=*reinterpret_cast<App*>(context);
         const auto c=app.palette();
@@ -285,6 +282,16 @@ void App::drawSettingsTile(HDC dc,RECT area,int at,int radius,int glyph,std::opt
     ui::icon(dc,other.value_or(pageGlyphs[place]),sign,highContrast()?c.base:RGB(255,255,255));
 }
 
+// The sign of the page beside its title: in the colour of the text, on a plain badge.
+void App::drawSettingsHeaderIcon(HDC dc,RECT area,Glyph glyph) const {
+    const auto c=palette();
+    const auto ground=settingsGround();
+    ui::card(dc,area,p(12),highContrast()?c.base:settingsInset(ground,1.0),
+        highContrast()?c.line:ui::mix(ground,c.text,.08));
+    const int size=std::max(1,MulDiv(width(area),frame::titleGlyph,frame::titleTile));
+    ui::icon(dc,glyph,symbolAt(area.left+(width(area)-size)/2,area.top+(height(area)-size)/2,size),c.text);
+}
+
 void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
     const auto& c=paint.colors;
     const auto& r=paint.rect;
@@ -296,7 +303,7 @@ void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
     int plate=height(r);
     for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),p(2),p(frame::navRow),p(frame::navGroupGap)))
         if(place.page==at&&GetParent(paint.window)==settingsNav.window)
-            plate=static_cast<int>(std::lround(settingsPlateTop()))-place.top;
+            plate=static_cast<int>(std::lround(settingsPlate.drawn))-place.top;
     if(GetParent(paint.window)!=settingsNav.window&&selected)plate=0; // The sample of the components window.
     if(!selected&&(paint.hover||paint.pressed))
         ui::card(dc,r,radius,system?c.hover:settingsInset(settingsPanel(),paint.pressed?1.3:.8));
@@ -305,20 +312,20 @@ void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
         if(GetParent(paint.window)==settingsNav.window)drawSettingsPlate(dc,shown);
         else ui::card(dc,shown,radius,ui::mix(settingsPanel(),c.accent,lightTheme()?.14:.2));
     }
-    const bool inverted=system&&selected;
+    const bool inverted=system&&std::abs(plate)<height(r)/2;
     if(paint.focused){
         // On the highlight of the system the ring has the colour of its text, inside the plate.
         RECT ring=r;
         if(inverted)InflateRect(&ring,-p(2),-p(2));
         ui::card(dc,ring,inverted?ui::innerRadius(radius,p(2)):radius,CLR_INVALID,inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.focus);
     }
-    const int size=p(frame::navTile),glyph=p(frame::navGlyph),x=p(7),y=(height(r)-size)/2;
-    if(system){
-        ui::card(dc,symbolAt(x,y,size),p(7),inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.text);
-        ui::icon(dc,pageGlyphs[static_cast<size_t>(at)],symbolAt(x+(size-glyph)/2,y+(size-glyph)/2,glyph),
-            inverted?GetSysColor(COLOR_HIGHLIGHT):c.sidebar);
-    }else drawSettingsTile(dc,symbolAt(x,y,size),at,p(7),glyph);
-    surfaceText(dc,paint.caption,{x+size+p(10),0,r.right-p(6),r.bottom},font,
+    // A bare sign in one colour, in the middle of its place before the name. It is quieter on a row at rest.
+    const int slot=p(frame::navTile),glyph=p(frame::navGlyph),x=p(7),y=(height(r)-glyph)/2;
+    const COLORREF ink=system?inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.text:
+        paint.disabled?c.quiet:selected||paint.hover||paint.pressed?c.text:
+        ui::readable(c.quiet,c.text,settingsPanel(),3.0);
+    ui::icon(dc,pageGlyphs[static_cast<size_t>(at)],symbolAt(x+(slot-glyph)/2,y,glyph),ink);
+    surfaceText(dc,paint.caption,{x+slot+p(10),0,r.right-p(6),r.bottom},font,
         inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):paint.tint);
 }
 

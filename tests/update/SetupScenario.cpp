@@ -4,6 +4,7 @@
 #include "test_support.h"
 #include "setup/setup.h"
 #include "update/files.h"
+#include "update/process_platform.h"
 #include "core/data_profile.h"
 #include <shellapi.h>
 #include <winrt/base.h>
@@ -118,6 +119,14 @@ void installingAndRepairing() {
     CHECK(world.registered(L"UninstallString") == L"\"" + (world.root / L"LuardexSetup.exe").wstring() +
         L"\" --uninstall");
     CHECK(registeredRoot(world.places) == world.root);
+
+    // The updater keeps the version in the list of applications: of this installation alone, and it makes no entry.
+    const auto listed = registry + L"\\Uninstall\\" + world.places.product;
+    CHECK(listVersion(listed, world.root, L"0.1.9") && world.registered(L"DisplayVersion") == L"0.1.9");
+    CHECK(listVersion(listed, world.root.parent_path(), L"0.2.0") && world.registered(L"DisplayVersion") == L"0.1.9");
+    CHECK(listVersion(listed + L" elsewhere", world.root, L"0.2.0"));
+    CHECK(registryText(L"Uninstall\\" + world.places.product + L" elsewhere", L"DisplayVersion").empty());
+    CHECK(listedKey(false) == Places{}.registry + L"\\Uninstall\\" + Places{}.product);
 
     // Choices are kept by a later run that says nothing about them, and repairing restores files.
     CHECK(world.put(L"0.1.0", {false, true, true}).outcome == Outcome::ok);

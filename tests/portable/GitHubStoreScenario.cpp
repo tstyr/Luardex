@@ -3,6 +3,7 @@
 // Windows (tests/PluginGalleryScenario.cpp).
 #include "plugins/github_store_rules.h"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -148,6 +149,26 @@ void checkReleases() {
     check(read.release&&read.release->packages.size()==2&&read.release->packages[0].digestUrl.empty()&&
         !read.release->packages[1].digestUrl.empty(),"each of several packages, in order");
 
+    // GitHub names the file as it is and escapes the "+" of a version in the address alone.
+    const auto escaped=[](const std::string& name,const std::string& code){
+        return replaced(asset(name),"/"+name+"\"","/"+replaced(name,"+",code)+"\"");
+    };
+    for(const auto* code:{"%2B","%2b"}){
+        read=parseGitHubRelease(release(escaped("a-1.0.0+2.luardex-plugin",code)+","+
+            escaped("a-1.0.0+2.luardex-plugin.sha256",code)),target);
+        check(read.release&&read.release->packages.size()==1&&!read.release->unusable&&read.release->packages[0].url==
+            L"https://github.com/owner/repo/releases/download/v1.0.0/a-1.0.0+2.luardex-plugin"&&
+            read.release->packages[0].digestUrl==read.release->packages[0].url+L".sha256","a version with a build number");
+    }
+
+    // As long as an answer may be. Undoing the escapes one by one would take minutes.
+    std::string plusses;
+    for(int i=0;i<300000;++i)plusses+="%2B";
+    const auto began=std::chrono::steady_clock::now();
+    read=parseGitHubRelease(release(replaced(asset("a.luardex-plugin"),"/a.luardex-plugin\"","/"+plusses+"\"")),target);
+    check((!read.release||read.release->packages.empty())&&std::chrono::steady_clock::now()-began<std::chrono::seconds(5),
+        "an address without end is refused at once");
+
     check(problem(release(""))==Problem::noPackage,"a release without files");
     check(problem(release(asset("a.zip")+","+asset(".luardex-plugin")+","+asset("a.luardex-plugin.zip")))==
         Problem::noPackage,"files that are not packages");
@@ -175,6 +196,8 @@ void checkReleases() {
     unusable(asset("a.luardex-plugin","99999999999999999999999"),"a size that does not fit");
     unusable(asset("a.luardex-plugin","\"100\""),"a size as text");
     unusable(asset("a b.luardex-plugin"),"a name that would be escaped");
+    for(const auto* code:{"%2F","%2E","%252B","%2","%"})
+        unusable(escaped("a+b.luardex-plugin",code),"an address with any other escape");
     unusable(asset("a.luardex-plugin","100","owner/repo","v2"),"a file of another tag");
     unusable(asset("a.luardex-plugin","100","owner/repo","v1.0.0","starter"),"a file that is still being sent");
     unusable(replaced(asset("a.luardex-plugin"),"https://github.com/","https://example.com/"),"a file on another host");

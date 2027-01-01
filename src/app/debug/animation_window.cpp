@@ -32,9 +32,9 @@ std::wstring milliseconds(double value) {
 
 void App::showDebugAnimation() {
     if(!debugMenuShown())return;
-    if(debugAnimation){
-        ShowWindow(debugAnimation,SW_SHOWNORMAL);
-        SetForegroundWindow(debugAnimation);
+    if(debugUi.animation){
+        ShowWindow(debugUi.animation,SW_SHOWNORMAL);
+        SetForegroundWindow(debugUi.animation);
         return;
     }
     static bool registered=false;
@@ -48,31 +48,31 @@ void App::showDebugAnimation() {
     const DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;
     RECT frame{0,0,p(windowWidth),p(windowHeight)};
     AdjustWindowRectExForDpi(&frame,style,FALSE,0,dpi);
-    debugAnimation=CreateWindowExW(0,debugAnimationClass,L"Luardex アニメーション確認",style,
+    debugUi.animation=CreateWindowExW(0,debugAnimationClass,L"Luardex アニメーション確認",style,
         screen.rcWork.left+p(40),screen.rcWork.top+p(40),width(frame),height(frame),nullptr,nullptr,instance(),this);
-    if(!debugAnimation){log(L"Debug animation window could not be created");return;}
+    if(!debugUi.animation){log(L"Debug animation window could not be created");return;}
     const BOOL dark=!lightTheme();
-    DwmSetWindowAttribute(debugAnimation,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
-    for(size_t i=0;i<speeds.size();++i)button(debugAnimation,speedNames[i],speedBase+static_cast<int>(i),0,0,1);
-    button(debugAnimation,L"繰り返し",loopId,0,0,1);
-    button(debugAnimation,L"停止",stopId,0,0,1);
-    for(size_t i=0;i<replays.size();++i)button(debugAnimation,L"再生",replayBase+static_cast<int>(i),0,0,1);
+    DwmSetWindowAttribute(debugUi.animation,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
+    for(size_t i=0;i<speeds.size();++i)button(debugUi.animation,speedNames[i],speedBase+static_cast<int>(i),0,0,1);
+    button(debugUi.animation,L"繰り返し",loopId,0,0,1);
+    button(debugUi.animation,L"停止",stopId,0,0,1);
+    for(size_t i=0;i<replays.size();++i)button(debugUi.animation,L"再生",replayBase+static_cast<int>(i),0,0,1);
     layoutDebugAnimation();
-    ShowWindow(debugAnimation,SW_SHOWNORMAL);
+    ShowWindow(debugUi.animation,SW_SHOWNORMAL);
     log(L"Debug animation window opened");
 }
 
 void App::closeDebugWindows() {
-    if(debugAnimation)DestroyWindow(debugAnimation);
-    if(debugComponents)DestroyWindow(debugComponents);
-    if(debugViews)DestroyWindow(debugViews);
-    if(debugAppearance)DestroyWindow(debugAppearance);
+    if(debugUi.animation)DestroyWindow(debugUi.animation);
+    if(debugUi.components)DestroyWindow(debugUi.components);
+    if(debugUi.views)DestroyWindow(debugUi.views);
+    if(debugUi.appearance)DestroyWindow(debugUi.appearance);
 }
 
 void App::layoutDebugAnimation() {
-    if(!debugAnimation)return;
+    if(!debugUi.animation)return;
     const auto place=[&](int id,int x,int y,int w,int h){
-        if(const auto control=GetDlgItem(debugAnimation,id))
+        if(const auto control=GetDlgItem(debugUi.animation,id))
             SetWindowPos(control,nullptr,p(x),p(y),p(w),p(h),SWP_NOZORDER|SWP_NOACTIVATE);
     };
     for(int i=0;i<static_cast<int>(speeds.size());++i)place(speedBase+i,24+i*62,110,58,32);
@@ -99,7 +99,7 @@ LRESULT App::debugAnimationMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(id>=speedBase&&id<speedBase+static_cast<int>(speeds.size())){
             motionSpeed=speeds[static_cast<size_t>(id-speedBase)];
             log(L"Debug motion speed "+std::wstring(speedNames[static_cast<size_t>(id-speedBase)]));
-        }else if(id==loopId)debugLoop=!debugLoop;
+        }else if(id==loopId)debugUi.loop=!debugUi.loop;
         else if(id==stopId)stopDebugReplay();
         else if(id>=replayBase&&id<replayBase+static_cast<int>(replays.size()))startDebugReplay(id-replayBase);
         InvalidateRect(hwnd,nullptr,FALSE);
@@ -119,7 +119,7 @@ LRESULT App::debugAnimationMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         stopDebugReplay();
         frameProbe.disarm();
         motionSpeed=1.0;
-        debugAnimation=nullptr;
+        debugUi.animation=nullptr;
         log(L"Debug animation window closed");
         return 0;
     }
@@ -127,31 +127,31 @@ LRESULT App::debugAnimationMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
 }
 
 void App::startDebugReplay(int which) {
-    if(!debugAnimation||which<0||which>=static_cast<int>(replays.size()))return;
+    if(!debugUi.animation||which<0||which>=static_cast<int>(replays.size()))return;
     stopDebugReplay(); // A replay cut short must not leave anything moved.
-    debugReplayKind=which;debugReplayStep=0;debugLastReplay=which;debugReplayNote.clear();
+    debugUi.replayKind=which;debugUi.replayStep=0;debugUi.lastReplay=which;debugUi.replayNote.clear();
     frameProbe.arm();
     stepDebugReplay();
 }
 
 void App::stopDebugReplay() {
-    if(!debugAnimation)return;
-    KillTimer(debugAnimation,replayTimer);
-    if(debugReplayKind>=0)frameProbe.disarm();
+    if(!debugUi.animation)return;
+    KillTimer(debugUi.animation,replayTimer);
+    if(debugUi.replayKind>=0)frameProbe.disarm();
     // The Dock replay sinks a shown Dock; nothing else would raise it again while it stays shown.
-    if(debugReplayKind==3&&dockUi.shown)startDockMove(0);
-    debugReplayKind=-1;debugReplayStep=0;
+    if(debugUi.replayKind==3&&dockUi.shown)startDockMove(0);
+    debugUi.replayKind=-1;debugUi.replayStep=0;
 }
 
 // Runs the next step of the replay and waits until its movement has ended at the current speed.
 void App::stepDebugReplay() {
-    if(!debugAnimation)return;
-    KillTimer(debugAnimation,replayTimer);
-    const int step=debugReplayStep++;
+    if(!debugUi.animation)return;
+    KillTimer(debugUi.animation,replayTimer);
+    const int step=debugUi.replayStep++;
     const auto scaled=[&](double ms){return static_cast<UINT>(std::lround(ms/motionSpeed));};
     const UINT settle=260; // Real time after a movement, for the last frame and a pause between steps.
     std::optional<UINT> wait;
-    switch(debugReplayKind){
+    switch(debugUi.replayKind){
     case 0: // The capsule shrinks and grows back.
         if(step==0){startBarMotion(std::max(p(160),motion.targetWidth()*55/100));wait=scaled(ui::widthDuration)+settle;}
         else if(step==1){measureBar();wait=scaled(ui::widthDuration)+settle;}
@@ -171,13 +171,13 @@ void App::stepDebugReplay() {
     }
     case 3: // The Dock sinks and rises again, without changing whether it is shown.
         if(step==0){
-            if(!dockMotionEnabled())debugReplayNote=L"動きが無効のため、Dock はすぐに移動します";
+            if(!dockMotionEnabled())debugUi.replayNote=L"動きが無効のため、Dock はすぐに移動します";
             // A hidden Dock is brought up first, as the edge of the screen does, and kept up for the replay.
             const UINT rising=dockUi.shown&&IsWindowVisible(dock)?0:scaled(ui::dockDuration)+settle;
             dockUi.forced=true;dockUi.insideAt=ticks();
             dockUi.visibleUntil=dockUi.insideAt+rising+scaled(ui::dockDismissDuration+ui::dockDuration)+4*settle+1500;
             refreshDockVisibility();
-            if(!dockUi.shown){debugReplayNote=L"全画面表示中などで Dock を表示できません";break;}
+            if(!dockUi.shown){debugUi.replayNote=L"全画面表示中などで Dock を表示できません";break;}
             wait=rising?rising:1;
         }else if(step==1&&dockUi.shown){
             startDockMove(dockHiddenOffset());
@@ -202,13 +202,13 @@ void App::stepDebugReplay() {
         break;
     default:break;
     }
-    if(wait&&SetTimer(debugAnimation,replayTimer,*wait,nullptr))return;
+    if(wait&&SetTimer(debugUi.animation,replayTimer,*wait,nullptr))return;
     // The replay has ended, or a step could not be timed.
     frameProbe.disarm();
-    const int finished=debugReplayKind;
-    debugReplayKind=-1;debugReplayStep=0;
-    if(debugLoop&&finished>=0&&debugReplayNote.empty())startDebugReplay(finished);
-    InvalidateRect(debugAnimation,nullptr,FALSE);
+    const int finished=debugUi.replayKind;
+    debugUi.replayKind=-1;debugUi.replayStep=0;
+    if(debugUi.loop&&finished>=0&&debugUi.replayNote.empty())startDebugReplay(finished);
+    InvalidateRect(debugUi.animation,nullptr,FALSE);
 }
 
 void App::paintDebugAnimation(HWND hwnd) {
@@ -230,7 +230,7 @@ void App::paintDebugAnimation(HWND hwnd) {
         ui::label(out,L"アニメーション",{p(24),p(176),right,p(200)},bold,c.text,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
         for(size_t i=0;i<replays.size();++i){
             const int top=p(rowTop+static_cast<int>(i)*rowHeight);
-            const bool playing=debugReplayKind==static_cast<int>(i);
+            const bool playing=debugUi.replayKind==static_cast<int>(i);
             if(playing)ui::card(out,{p(16),top,right+p(8),top+p(rowHeight-2)},p(10),c.hover);
             ui::label(out,replays[i].name,{p(24),top+p(4),p(352),top+p(24)},font,playing?c.accent:c.text,DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
             ui::label(out,replays[i].note,{p(24),top+p(24),p(352),top+p(42)},smallFont,c.quiet,DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
@@ -240,12 +240,12 @@ void App::paintDebugAnimation(HWND hwnd) {
         y+=14;
         const auto& r=frameProbe.result();
         std::wstring title=L"フレーム計測";
-        if(debugLastReplay>=0)title+=L"　"+std::wstring(replays[static_cast<size_t>(debugLastReplay)].name)+
+        if(debugUi.lastReplay>=0)title+=L"　"+std::wstring(replays[static_cast<size_t>(debugUi.lastReplay)].name)+
             (frameProbe.active()?L"（再生中）":L"");
         ui::label(out,title,{p(24),p(y),right,p(y+24)},bold,c.text,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
         y+=30;
-        if(!debugReplayNote.empty()){
-            ui::label(out,debugReplayNote,{p(24),p(y),right,p(y+20)},smallFont,c.accent,DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
+        if(!debugUi.replayNote.empty()){
+            ui::label(out,debugUi.replayNote,{p(24),p(y),right,p(y+20)},smallFont,c.accent,DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
             y+=22;
         }
         const std::array<std::pair<const wchar_t*,std::wstring>,7> rows{{
@@ -272,8 +272,8 @@ void App::drawDebugAnimationButton(const DRAWITEMSTRUCT& item) {
     const bool pressed=(item.itemState&ODS_SELECTED)!=0;
     const bool focused=(item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT);
     const bool selected=(id>=speedBase&&id<speedBase+static_cast<int>(speeds.size())&&
-        motionSpeed==speeds[static_cast<size_t>(id-speedBase)])||(id==loopId&&debugLoop)||
-        (id>=replayBase&&debugReplayKind==id-replayBase);
+        motionSpeed==speeds[static_cast<size_t>(id-speedBase)])||(id==loopId&&debugUi.loop)||
+        (id>=replayBase&&debugUi.replayKind==id-replayBase);
     ui::fill(item.hDC,item.rcItem,c.base);
     RECT box=item.rcItem;
     InflateRect(&box,-p(1),-p(1));
@@ -281,7 +281,7 @@ void App::drawDebugAnimationButton(const DRAWITEMSTRUCT& item) {
     ui::card(item.hDC,box,p(9),pressed||hover?c.hover:selected?ui::mix(c.raised,c.accent,.16):c.raised,
         focused?c.focus:selected?c.accent:c.line);
     std::wstring caption=windowText(item.hwndItem);
-    if(id==loopId)caption+=debugLoop?L" オン":L" オフ";
+    if(id==loopId)caption+=debugUi.loop?L" オン":L" オフ";
     ui::label(item.hDC,caption,box,font,selected?c.accent:c.text,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX);
 }
 

@@ -22,7 +22,7 @@ void App::SettingsPageBuilder::pluginSettings(const PluginManifest& manifest) {
 
 // The editor of a plugin's settings or of one placed widget's.
 void App::SettingsPageBuilder::settingsFields(const PluginSettings& definition,const std::vector<PluginValue>& values) {
-    app.pluginEditDefinition=definition;
+    app.pluginPage.editDefinition=definition;
     int fieldIndex=0;
     for(const auto& field:definition.fields){
         const auto& value=values[static_cast<size_t>(fieldIndex)];
@@ -52,9 +52,9 @@ void App::SettingsPageBuilder::settingsFields(const PluginSettings& definition,c
 }
 
 void App::SettingsPageBuilder::pluginWidget(const std::wstring& plugin,const PluginWidget& widget) {
-    if(app.pluginWidgetRows.size()>=static_cast<size_t>(pluginWidgetRowLimit))return;
-    const int row=static_cast<int>(app.pluginWidgetRows.size());
-    app.pluginWidgetRows.emplace_back(plugin,widget.id);
+    if(app.pluginPage.widgetRows.size()>=static_cast<size_t>(pluginWidgetRowLimit))return;
+    const int row=static_cast<int>(app.pluginPage.widgetRows.size());
+    app.pluginPage.widgetRows.emplace_back(plugin,widget.id);
     const auto placed=std::find_if(app.cfg.pluginWidgets.begin(),app.cfg.pluginWidgets.end(),
         [&](const PluginWidgetPlacement& each){return each.plugin==plugin&&each.widget==widget.id;});
     const bool on=placed!=app.cfg.pluginWidgets.end();
@@ -62,7 +62,7 @@ void App::SettingsPageBuilder::pluginWidget(const std::wstring& plugin,const Plu
     if(!on)return;
     toggle((widget.name+L"を表示").c_str(),pluginWidgetShow+row,placed->visible);
     if(!widget.settings)return;
-    if(app.pluginEditId!=plugin||app.pluginEditWidget!=widget.id){
+    if(app.pluginPage.editId!=plugin||app.pluginPage.editWidget!=widget.id){
         command(widget.name.c_str(),L"ウィジェットの設定",pluginWidgetEdit+row);
         return;
     }
@@ -77,30 +77,30 @@ void App::SettingsPageBuilder::pluginDetail(const std::wstring& id,const PluginM
     for(const auto& permission:manifest.permissions){
         const auto told=describePluginPermission(permission);
         const bool given=std::find(stopped.begin(),stopped.end(),permission)==stopped.end();
-        toggle(told.name.c_str(),pluginPermission+static_cast<int>(app.pluginPermissionRows.size()),given,told.detail);
-        app.pluginPermissionRows.push_back(permission);
+        toggle(told.name.c_str(),pluginPermission+static_cast<int>(app.pluginPage.permissionRows.size()),given,told.detail);
+        app.pluginPage.permissionRows.push_back(permission);
     }
     if(!manifest.permissions.empty())
         text(L"オフにすると、本体はその情報を渡しません。プログラムの動作は制限せず、ファイルの読み書きや通信はできます。",
             {},0,0,SettingsText::note);
     if(manifest.preview.empty())return;
     std::wstring problem; // LuardexPluginTool tells it to the author.
-    app.pluginSample=parsePluginPreview(manifest.preview,problem);
-    if(!app.pluginSample){
+    app.pluginPage.sample=parsePluginPreview(manifest.preview,problem);
+    if(!app.pluginPage.sample){
         text(L"見本を表示できません",L"プラグインが用意した見本に誤りがあります。動作には関係しません。");
         return;
     }
     text(L"見本",L"プラグインが用意した例です。実際の値ではなく、押しても何も起きません。");
-    app.pluginSampleWindow=app.child(body,L"STATIC",L"見本",setting+pluginSampleView,0,0,1,1,0);
-    if(app.pluginSampleWindow)SetWindowSubclass(app.pluginSampleWindow,App::pluginSampleSkin,0,
+    app.pluginPage.sampleWindow=app.child(body,L"STATIC",L"見本",setting+pluginSampleView,0,0,1,1,0);
+    if(app.pluginPage.sampleWindow)SetWindowSubclass(app.pluginPage.sampleWindow,App::pluginSampleSkin,0,
         reinterpret_cast<DWORD_PTR>(&app));
-    add(Kind::text,{app.pluginSampleWindow});
+    add(Kind::text,{app.pluginPage.sampleWindow});
 }
 
 // While a listed plugin is fetched; nothing otherwise. Its own ids: what notePackageWork says later is not
 // written here.
 void App::SettingsPageBuilder::fetchProgress() {
-    const auto [doing,hint]=pluginGalleryProgress(app.gallery.fetch,app.packageNote());
+    const auto [doing,hint]=pluginGalleryProgress(app.pluginPage.gallery.fetch,app.packageNote(),app.fetchFromStore);
     if(doing.empty())return;
     const auto first=label(doing,SettingsText::body,setting+galleryProgress);
     add(Kind::text,{first,label(hint,SettingsText::note,setting+galleryProgressHint)});
@@ -108,7 +108,7 @@ void App::SettingsPageBuilder::fetchProgress() {
 
 // The list of published plugins. What it says and in what order comes from plugins/plugin_gallery.
 void App::SettingsPageBuilder::pluginGallery() {
-    auto& view=app.gallery;
+    auto& view=app.pluginPage.gallery;
     const bool loading=view.fetch.loading();
     const auto notice=pluginGalleryNotice(view.list,loading);
     card();
@@ -127,7 +127,7 @@ void App::SettingsPageBuilder::pluginGallery() {
         command(L"パッケージから追加",L"導入済みを開く",galleryToInstalled);
     if(!published||published->plugins.empty())return;
     card();
-    const auto field=app.pluginFilterEdit=edit(view.query,galleryQueryField);
+    const auto field=filterEdit=edit(view.query,galleryQueryField);
     SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(app.uiText(L"名前、作者、タグの一部").c_str()));
     if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
     nameControl(field,L"公開プラグインを検索");
@@ -141,7 +141,7 @@ void App::SettingsPageBuilder::pluginGallery() {
     for(auto& each:shown.rows)each=pluginStoreRow(std::move(each));
     view.page=shown.page;
     const auto tier=pluginGalleryTier();
-    const bool free=!view.fetch.busy()&&!view.fetch.getting(); // Nothing can be got while something is.
+    const bool free=!view.fetch.busy()&&!view.fetch.getting()&&app.pluginPage.packageChanging.empty(); // Nothing can be got while something is.
     bool newerApp=false; // One of the rows needs a newer Luardex.
     if(!shown.total){
         card();
@@ -190,7 +190,7 @@ HWND App::SettingsPageBuilder::pill(std::wstring_view caption,int id,bool active
 // A plugin of the list. The large one lies on a surface in the colour of its category; what is told when it is
 // open follows in a card below it.
 void App::SettingsPageBuilder::storeCard(const PluginGalleryRow& each,bool large,PluginTrustTier tier,bool free) {
-    auto& view=app.gallery;
+    auto& view=app.pluginPage.gallery;
     const auto& plugin=*each.plugin;
     const int number=static_cast<int>(view.rows.size());
     const bool open=view.detail==plugin.id;
@@ -207,6 +207,8 @@ void App::SettingsPageBuilder::storeCard(const PluginGalleryRow& each,bool large
     if(!shown.label.empty())controls.push_back(primaryButton(shown.label,galleryGet+number,shown.ready));
     controls.push_back(commandButton(open?L"閉じる":L"詳細",galleryOpen+number));
     add(large?Kind::hero:Kind::store,std::move(controls),!large);
+    if(app.pluginPage.packageChanging==plugin.id)
+        add(Kind::text,{label(app.packageNote(),SettingsText::note,setting+pluginChangingNote)});
     view.rows.push_back(plugin.id);
     if(!open)return;
     for(const auto& [name,what]:pluginStoreDetail(each,tier))text(name,what);
@@ -223,12 +225,12 @@ void App::SettingsPageBuilder::storeCard(const PluginGalleryRow& each,bool large
 }
 // A repository that the user names. Nothing is asked of GitHub before a button is pressed.
 void App::SettingsPageBuilder::pluginFromGitHub() {
-    auto& view=app.gallery;
+    auto& view=app.pluginPage.gallery;
     const bool free=!view.fetch.busy()&&!view.fetch.getting()&&!view.checkWaiting;
     const auto tier=pluginTrustTierLabel(PluginTrustTier::githubDirect);
     card();
     text(L"GitHub のリポジトリ",L"公開リポジトリのリリースにある .luardex-plugin を、内容を確認してから導入します。");
-    const auto field=app.pluginFilterEdit=edit(view.repository,githubField);
+    const auto field=filterEdit=edit(view.repository,githubField);
     SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"owner/repo か https://github.com/owner/repo"));
     if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
     nameControl(field,app.uiText(L"GitHub のリポジトリ"));
@@ -262,44 +264,44 @@ void App::SettingsPageBuilder::pluginFromGitHub() {
     footnote(L"ダウンロードしただけでは導入も有効化もしません。内容を確認する画面を表示します。");
 }
 
+// The page of the store: its two views in one track, and under it the one that is chosen.
+void App::SettingsPageBuilder::store() {
+    auto& view=app.pluginPage.gallery;
+    view.rows.clear();
+    const bool direct=app.storeTab==StoreTab::direct;
+    segments(L"表示",{selected(L"ストア",pluginViewGallery,!direct),selected(L"GitHubから導入",pluginViewDirect,direct)});
+    // Away from this thread. Nothing is asked for a repository before a button is pressed.
+    if(const auto wanted=view.wanted();wanted!=PluginGalleryFetch::List::none)app.requestGalleryList(wanted);
+    if(direct)pluginFromGitHub();
+    else pluginGallery();
+}
+
 void App::SettingsPageBuilder::plugins() {
     group(L"プラグイン");
+    if(app.galleryOffered()){
+        command(L"プラグインストア",L"ストアを開く",openPluginStoreSetting);
+        footnote(L"公開プラグインの検索や GitHub リポジトリからの導入は、専用のストアウィンドウで行えます。");
+    }
     text(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",{},0,0,
         SettingsText::note);
-    app.pluginRows.clear();
-    app.pluginRowListed.clear();
-    app.pluginPermissionRows.clear();
-    app.pluginWidgetRows.clear();
-    app.gallery.rows.clear();
+    app.pluginPage.rows.clear();
+    app.pluginPage.rowListed.clear();
+    app.pluginPage.permissionRows.clear();
+    app.pluginPage.widgetRows.clear();
     if(app.safe){
         text(L"セーフモードではプラグインを起動しません。");
         return;
     }
     text(std::to_wstring(pluginMaxStandby)+L" 個まで有効にできます。同時に動くのは "+std::to_wstring(pluginMaxRunning)+
         L" 個までで、残りは必要になるまで CPU を使わずに待機します。",{},0,0,SettingsText::note);
-    if(app.galleryAvailable()){
-        // Without a list to show there is only the installed page.
-        if(app.galleryOffered())segments(L"表示",{selected(L"導入済み",pluginViewInstalled,app.gallery.installedShown()),
-            selected(L"ストア",pluginViewGallery,app.gallery.shown),
-            selected(L"GitHubから導入",pluginViewDirect,app.gallery.direct)});
-        // Away from this thread: the sizes and the kept list for the installed page, a new list for the gallery.
-        if(const auto wanted=app.gallery.wanted();wanted!=PluginGalleryFetch::List::none)
-            app.requestGalleryList(wanted);
-        if(app.gallery.shown){
-            pluginGallery();
-            return;
-        }
-        if(app.gallery.direct){
-            pluginFromGitHub();
-            return;
-        }
-    }
-    const auto* published=app.gallery.list&&app.gallery.list->index?&*app.gallery.list->index:nullptr;
+    // Away from this thread: the sizes and the kept list. Not wanted(), which is for what the store shows.
+    if(!app.pluginPage.gallery.sized&&!app.pluginPage.gallery.fetch.busy())app.requestGalleryList(PluginGalleryFetch::List::disk);
+    const auto* published=app.pluginPage.gallery.list&&app.pluginPage.gallery.list->index?&*app.pluginPage.gallery.list->index:nullptr;
     const auto publishedPlugin=[&](const std::wstring& id)->const RegistryPlugin* {
         if(published)for(const auto& plugin:published->plugins)if(plugin.id==id)return &plugin;
         return nullptr;
     };
-    const bool free=!app.gallery.fetch.busy()&&!app.gallery.fetch.getting();
+    const bool free=!app.pluginPage.gallery.fetch.busy()&&!app.pluginPage.gallery.fetch.getting();
     // Kept while the page is made again (plugin_list_cache.h), and held here while the rows point into it.
     const auto read=shownPluginList();
     const auto& found=*read;
@@ -310,11 +312,11 @@ void App::SettingsPageBuilder::plugins() {
             [&](const PluginManifestResult& result){return result.manifest&&result.manifest->id==id;});
     };
     const auto matches=[&](const std::wstring& name,const std::wstring& id){
-        return app.pluginFilter.empty()||matchesSearch(name,app.pluginFilter)||matchesSearch(id,app.pluginFilter);
+        return app.pluginPage.filter.empty()||matchesSearch(name,app.pluginPage.filter)||matchesSearch(id,app.pluginPage.filter);
     };
-    if(!found.empty()||!app.pluginFilter.empty()){
-        const auto field=app.pluginFilterEdit=
-            edit(app.pluginFilterDraft.value_or(app.pluginFilter),pluginFilterField);
+    if(!found.empty()||!app.pluginPage.filter.empty()){
+        const auto field=filterEdit=
+            edit(app.pluginPage.filterDraft.value_or(app.pluginPage.filter),pluginFilterField);
         SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
         if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
         nameControl(field,L"導入済みのプラグインを絞り込む");
@@ -322,7 +324,7 @@ void App::SettingsPageBuilder::plugins() {
     }
     // Each plugin has a card of its own, with everything that concerns it.
     const auto row=[&](const std::wstring& name,const std::wstring& id,const PluginManifest* manifest=nullptr){
-        if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
+        if(app.pluginPage.rows.size()>=static_cast<size_t>(pluginListLimit))return;
         const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
         const PluginStatus* status=nullptr;
         for(const auto& plugin:running)if(plugin.id==id)status=&plugin;
@@ -331,11 +333,11 @@ void App::SettingsPageBuilder::plugins() {
             std::any_of(app.cfg.pluginWidgets.begin(),app.cfg.pluginWidgets.end(),
                 [&](const PluginWidgetPlacement& placed){return placed.plugin==id;}));
         card();
-        const int number=static_cast<int>(app.pluginRows.size());
+        const int number=static_cast<int>(app.pluginPage.rows.size());
         const int editId=pluginEdit+number;
         toggle(name.c_str(),pluginToggle+number,on,state.line+L"\n"+id,setting+pluginStateText+number);
-        app.pluginRows.push_back(id);
-        app.pluginRowListed.push_back(manifest!=nullptr);
+        app.pluginPage.rows.push_back(id);
+        app.pluginPage.rowListed.push_back(manifest!=nullptr);
         const auto* listedPlugin=manifest?publishedPlugin(id):nullptr;
         if(manifest){
             if(app.galleryAvailable())
@@ -345,7 +347,7 @@ void App::SettingsPageBuilder::plugins() {
         }
         if(listedPlugin)if(const auto have=listed.find(id);have!=listed.end()){
             const auto update=pluginStoreRow(pluginGalleryRow(*listedPlugin,&have->second));
-            if(update.action==PluginGalleryAction::update&&free&&app.packageChanging!=id){
+            if(update.action==PluginGalleryAction::update&&free&&app.pluginPage.packageChanging!=id){
                 text(update.state,{},0,0,SettingsText::note);
                 const auto what=label(name); // Read out as "name, 更新".
                 add(Kind::named,{what,commandButton(L"更新",pluginUpdate+number)});
@@ -353,9 +355,9 @@ void App::SettingsPageBuilder::plugins() {
                 text(update.state,{},0,0,SettingsText::note);
         }
         // The row of the button that was pressed says what is going on: the page is long.
-        if(app.gallery.fetching==id)fetchProgress();
+        if(app.pluginPage.gallery.fetching==id)fetchProgress();
         // Its files are being replaced or removed.
-        if(app.packageChanging==id)text(app.packageNote(),{},setting+pluginChangingNote);
+        if(app.pluginPage.packageChanging==id)text(app.packageNote(),{},setting+pluginChangingNote);
         // What runs, and the buttons for it, are of no use where there is nothing to start.
         if(on&&app.plugins&&!state.gone){
             std::wstring figures,failures;
@@ -369,18 +371,18 @@ void App::SettingsPageBuilder::plugins() {
             if(state.stopped)command(L"対象のプラグイン",L"再起動",pluginRestart+number);
             else{
                 const auto target=label(L"対象のプラグイン");
-                add(Kind::named,{target,action(L"停止",pluginStop+number),action(L"再起動",pluginRestart+number)});
+                add(Kind::named,{target,commandButton(L"停止",pluginStop+number),commandButton(L"再起動",pluginRestart+number)});
             }
             // Measured only while this page is shown; the timer ends both when it is not.
             app.plugins->setMonitoring(true);
             SetTimer(app.bar,pluginUsageTimer,1000,nullptr);
         }
         if(manifest&&manifest->settings){
-            if(app.pluginEditId==id&&app.pluginEditWidget.empty())pluginSettings(*manifest);
+            if(app.pluginPage.editId==id&&app.pluginPage.editWidget.empty())pluginSettings(*manifest);
             else command(name.c_str(),L"個別設定",editId);
         }
         if(manifest&&(!manifest->permissions.empty()||!manifest->preview.empty()||listedPlugin)){
-            const bool open=app.pluginDetailId==id;
+            const bool open=app.pluginPage.detailId==id;
             const bool preview=!manifest->preview.empty(),asks=!manifest->permissions.empty();
             command(preview&&asks?L"受け取る情報と見本":preview?L"見本":asks?L"受け取る情報":L"公開の一覧の説明",
                 open?L"閉じる":L"詳しく",pluginDetailOpen+number);
@@ -404,7 +406,7 @@ void App::SettingsPageBuilder::plugins() {
             row(result.manifest->name+L" "+result.manifest->version,result.manifest->id,&*result.manifest);
     // Turned on but no longer there: listed so that it can be turned off.
     for(const auto& id:app.cfg.plugins)if(!installed(id)&&matches(id,id))row(id,id);
-    const bool none=app.pluginRows.empty();
+    const bool none=app.pluginPage.rows.empty();
     if(!app.arrangingOff()){
         card();
         command(L"ウィジェットの位置と大きさ",L"配置を編集",pluginWidgetArrange);
@@ -417,7 +419,7 @@ void App::SettingsPageBuilder::plugins() {
         card();
         text(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。");
     }
-    else if(none&&!app.pluginFilter.empty()){card();text(L"一致するプラグインはありません。");}
+    else if(none&&!app.pluginPage.filter.empty()){card();text(L"一致するプラグインはありません。");}
     if(app.galleryOffered()&&!found.empty()&&!published)
         footnote(L"公開の一覧の同じ ID に新しい版があると分かったときは、「更新」を表示します。");
     group(L"追加と削除");

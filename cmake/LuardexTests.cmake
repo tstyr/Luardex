@@ -26,6 +26,16 @@ set_property(TARGET RedrawHoldScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThrea
 target_link_libraries(RedrawHoldScenario PRIVATE user32 gdi32)
 add_test(NAME redraw-hold COMMAND RedrawHoldScenario)
 set_tests_properties(redraw-hold PROPERTIES TIMEOUT 30)
+# With the manifest of the application: the controls of the settings are those of version 6.
+add_executable(SettingsFlickerScenario tests/SettingsFlickerScenario.cpp src/resources/app.manifest)
+target_include_directories(SettingsFlickerScenario PRIVATE src)
+target_compile_features(SettingsFlickerScenario PRIVATE cxx_std_20)
+target_compile_definitions(SettingsFlickerScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(SettingsFlickerScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+set_property(TARGET SettingsFlickerScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(SettingsFlickerScenario PRIVATE user32 gdi32 comctl32)
+add_test(NAME settings-flicker COMMAND SettingsFlickerScenario)
+set_tests_properties(settings-flicker PROPERTIES TIMEOUT 30)
 add_executable(KonamiScenario tests/KonamiScenario.cpp)
 target_compile_features(KonamiScenario PRIVATE cxx_std_20)
 target_compile_options(KonamiScenario PRIVATE /W4 /utf-8 /EHsc)
@@ -328,7 +338,9 @@ add_test(NAME config-data COMMAND ConfigScenario "${CMAKE_CURRENT_BINARY_DIR}/Te
 
 add_test(NAME config-profile-isolation COMMAND ConfigScenario
   "${CMAKE_CURRENT_BINARY_DIR}/Testing/ConfigProfiles/$<CONFIG>" --profiles)
-set_tests_properties(window-geometry config-data config-profile-isolation PROPERTIES TIMEOUT 30)
+# In a process of its own: the folder of the data is asked for once and kept.
+add_test(NAME log-rotation COMMAND ConfigScenario "${CMAKE_CURRENT_BINARY_DIR}/Testing/LogRotation/$<CONFIG>" --log)
+set_tests_properties(window-geometry config-data config-profile-isolation log-rotation PROPERTIES TIMEOUT 30)
 
 add_executable(TrayAppScenario tests/TrayAppScenario.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp)
 target_compile_features(TrayAppScenario PRIVATE cxx_std_20)
@@ -534,7 +546,8 @@ luardex_add_plugin(LuardexSearchPlugin DIRECTORY sdk/templates/cpp-search SCRIPT
 add_executable(PluginAuthoringScenario tests/PluginAuthoringScenario.cpp src/tools/plugin_run.cpp
   src/tools/plugin_script.cpp src/tools/plugin_drawing.cpp src/tools/plugin_scaffold.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
-  src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp
+  src/update/package_path.cpp)
 target_link_libraries(PluginAuthoringScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_dependencies(PluginAuthoringScenario LuardexTopbarPluginManifest LuardexWidgetPluginManifest
   LuardexPanelPluginManifest LuardexSearchPluginManifest PluginTestProcess)
