@@ -26,7 +26,7 @@ void check(bool passed, const char* what) {
 }
 
 struct Host {
-    HWND window{}, toggle{}, choice{}, hidden{}, plain{}, pane{}, cover{}, slider{}, sample{}, editHost{}, edit{}, notice{};
+    HWND window{}, toggle{}, choice{}, hidden{}, plain{}, pane{}, cover{}, slider{}, scaled{}, sample{}, editHost{}, edit{}, notice{};
     bool on{}, chosen{};
     int position{};
     std::atomic<int> presses{}, reads{}, level{};
@@ -65,6 +65,16 @@ LRESULT CALLBACK sliderProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l, UINT_PTR, D
     if (msg == WM_GETOBJECT)
         if (const auto reply = answerSlider(hwnd, w, l)) return *reply;
     if (msg == WM_NCDESTROY) nameControl(hwnd, {});
+    return DefSubclassProc(hwnd, msg, w, l);
+}
+// As a slider that a plugin puts on its panel: the positions stand for values of its own.
+LRESULT CALLBACK scaledProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_GETOBJECT) {
+        if (const auto reply = answerSlider(hwnd, w, l)) return *reply;
+        if (const auto reply = answerAccessible(hwnd, w, l, {[](HWND control) -> AccessibleTraits {
+                return {L"温度", 0, 0, L"位置 " + std::to_wstring(SendMessageW(control, TBM_GETPOS, 0, 0))};
+            }, nullptr})) return *reply;
+    }
     return DefSubclassProc(hwnd, msg, w, l);
 }
 LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
@@ -146,6 +156,14 @@ void serve(HANDLE ready) {
     SendMessageW(host.slider, TBM_SETPOS, FALSE, 20);
     SetWindowSubclass(host.slider, sliderProc, 1, 0);
     nameControl(host.slider, L"大きさ");
+    // From -1 to 1.2 by 0.5: the last step is a short one.
+    host.scaled = CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 80, 60, 60, 30, host.pane,
+        nullptr, GetModuleHandleW(nullptr), nullptr);
+    rangeSlider(host.scaled, {0, 1, 1});
+    rangeSlider(host.scaled, {-1, 1.2, .5});
+    SendMessageW(host.scaled, TBM_SETRANGE, FALSE, MAKELPARAM(0, 5));
+    SendMessageW(host.scaled, TBM_SETPOS, FALSE, 1);
+    SetWindowSubclass(host.scaled, scaledProc, 1, 0);
     host.cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, hostClass, L"", WS_POPUP, 20, 20, 200, 300,
         nullptr, nullptr, type.hInstance, nullptr);
     // Once any fixture is visible, a desktop accessibility client can request its properties before our test client starts.
@@ -317,6 +335,33 @@ void automation(IUIAutomation* client) {
     for (int i = 0; i < 300 && listener.value != 33; ++i) Sleep(10);
     check(listener.value == 33, "a client hears of a value changed by the keyboard");
     client->RemoveAllEventHandlers();
+
+    ComPtr<IUIAutomationElement> scaled;
+    ComPtr<IUIAutomationRangeValuePattern> values;
+    client->ElementFromHandle(host.scaled, &scaled);
+    if (scaled) scaled->GetCurrentPatternAs(UIA_RangeValuePatternId, IID_PPV_ARGS(&values));
+    double least{}, step{};
+    check(values && SUCCEEDED(values->get_CurrentValue(&level)) && level == -.5 && SUCCEEDED(values->get_CurrentMinimum(&least)) &&
+        least == -1 && SUCCEEDED(values->get_CurrentMaximum(&most)) && most == 1.2 &&
+        SUCCEEDED(values->get_CurrentSmallChange(&step)) && step == .5, "a slider with a range speaks of its values");
+    check(nameOf(scaled.Get()) == L"温度", "and keeps its name");
+    host.level = -1;
+    check(values && SUCCEEDED(values->SetValue(.4)), "it is set to a value");
+    for (int i = 0; i < 100 && host.level != 3; ++i) Sleep(10);
+    check(host.level == 3 && SUCCEEDED(values->get_CurrentValue(&level)) && level == .5, "and takes the nearest one it has");
+    check(values && SUCCEEDED(values->SetValue(1.2)), "it is set to its last value");
+    for (int i = 0; i < 100 && host.level != 5; ++i) Sleep(10);
+    check(host.level == 5 && SUCCEEDED(values->get_CurrentValue(&level)) && level == 1.2, "which is no whole step away");
+    check(values && FAILED(values->SetValue(2)), "a value out of its range is refused");
+    ComPtr<IAccessible> spoken;
+    VARIANT self{}; self.vt = VT_I4;
+    BSTR words{};
+    VARIANT part{};
+    check(SUCCEEDED(AccessibleObjectFromWindow(host.scaled, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&spoken))) &&
+        spoken->get_accValue(self, &words) == S_OK && words && std::wstring(words) == L"位置 5" &&
+        SUCCEEDED(spoken->get_accRole(self, &part)) && part.vt == VT_I4 && part.lVal == ROLE_SYSTEM_SLIDER,
+        "an older client reads the value that is shown, of a slider");
+    SysFreeString(words);
 
     BOOL away{}, stop{};
     check(slider && SUCCEEDED(slider->get_CurrentIsKeyboardFocusable(&stop)) && stop &&
