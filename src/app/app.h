@@ -40,6 +40,7 @@
 #include "app/panels/mixer_panel.h"
 #include "app/panels/notice_banner.h"
 #include "app/panels/welcome_back.h"
+#include "services/desk_pack.h"
 #include "app/panels/notice_pane.h"
 #include "app/bar/live_state.h"
 #include "app/bar/tray_state.h"
@@ -1568,7 +1569,11 @@ private:
     // A look from a file. themeUndo: what the last pack that was applied changed, until it is taken back, another
     // file replaces the settings or Luardex ends.
     std::optional<ThemePackUndo> themeUndo;
+    std::optional<DeskPackUndo> deskUndo; // Likewise of a desk. Of both only the last one can be taken back.
     void exportTheme();
+    void exportDesk();
+    void importDesk(SettingsChange& change);
+    void undoDesk(SettingsChange& change);
     void importTheme(SettingsChange& change);
     void undoTheme(SettingsChange& change);
     void themeChanged(const Config& before,SettingsChange& change);

@@ -137,6 +137,8 @@ inline constexpr int layoutFirstSetting=280, layoutExportSetting=284, layoutImpo
     layoutRuleFirst=286, layoutRuleApply=289;
 // The scenes that the user saves: for each of them a stride, with these parts.
 inline constexpr int ownSceneSetting=1600, ownSceneStride=8, ownSceneNameField=1660, ownSceneSave=1661, ownSceneBack=1662;
+// A whole desk as a file, below the theme packs.
+inline constexpr int deskExportSetting=1670, deskImportSetting=1671, deskUndoSetting=1672;
 inline constexpr int ownSceneUse=0, ownSceneWrite=1, ownSceneDelete=2, ownSceneWhen=3;
 inline constexpr int autoSceneSetting=281, autoTopologySetting=282;
 inline constexpr int shellDisplaySetting=292;

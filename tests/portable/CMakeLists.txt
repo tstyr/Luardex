@@ -70,6 +70,8 @@ target_include_directories(appbar-state BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_D
 scenario(widget-stacks WidgetStackGroupScenario.cpp)
 target_include_directories(widget-stacks BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")
 # The settings as the app has them, with a stand-in for the Windows headers that config.h includes.
+scenario(desk-pack DeskPackScenario.cpp "${src}/services/theme_pack.cpp")
+target_include_directories(desk-pack BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/config")
 scenario(own-scene OwnSceneScenario.cpp "${src}/services/own_scene.cpp")
 target_include_directories(own-scene BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/config")
 scenario(theme-pack-ambient ThemePackAmbientScenario.cpp "${src}/services/theme_pack.cpp")
