@@ -75,7 +75,7 @@ std::vector<App::PluginSearchRow> App::pluginSearchRows() const {
             // Where it would do nothing now, the row says why.
             switch(row.command->id){
             case PaletteCommandId::privacy:
-                told=privacy.active()?L"プライバシーシールドをオフにします（今はオンです）":L"プライバシーシールドをオンにします（今はオフです）";
+                told=liveUi.privacy.active()?L"プライバシーシールドをオフにします（今はオンです）":L"プライバシーシールドをオンにします（今はオフです）";
                 break;
             case PaletteCommandId::wallpaperPause:if(cfg.video.empty())told=L"動画の壁紙は再生していません";break;
             case PaletteCommandId::wallpaperResume:
