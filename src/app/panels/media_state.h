@@ -2,6 +2,7 @@
 // What is kept about the track that plays: its art, its colours, the levels and the wave (panels/media.cpp,
 // panels/media_wave.cpp).
 #include "core/common.h"
+#include "desktop/widget_content.h"
 #include "graphics/ambient_color.h"
 #include "graphics/design.h"
 #include "graphics/wave.h"
@@ -18,6 +19,8 @@ namespace dx {
 struct MediaUi {
     ComPtr<IStream> artStream;
     std::unique_ptr<Gdiplus::Bitmap> art;
+    std::shared_ptr<const WidgetImage> widgetArt;
+    unsigned long long widgetArtId{};
     AudioSpectrum spectrum;
     SpectrumLevels spectrumLevels{};
     bool spectrumActive{};

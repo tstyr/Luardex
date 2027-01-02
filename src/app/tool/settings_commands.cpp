@@ -685,11 +685,10 @@ bool App::handleWidgetsSettings(int id,SettingsChange& change) {
             change.rebuild=updateSettingsSelection({{first,id==first},{first+1,id==first+1},
                 {first+2,id==first+2},{first+3,id==first+3}});
         }
-        else if(what>=widgetLookStyle&&what<widgetLookStyle+static_cast<int>(widgetLookKinds)){
+        else if(what>=widgetLookStyle&&what<widgetLookStyle+3){
             look.dress(static_cast<WidgetLook>(what-widgetLookStyle));
             const int first=id-(what-widgetLookStyle);
-            change.rebuild=updateSettingsSelection({{first,id==first},{first+1,id==first+1},
-                {first+2,id==first+2},{first+3,id==first+3}});
+            change.rebuild=updateSettingsSelection({{first,id==first},{first+1,id==first+1},{first+2,id==first+2}});
         }
         else if(what==widgetLookFainter||what==widgetLookStronger)
             look.opacity=std::clamp(look.opacity+(what==widgetLookFainter?-10:10),35,100);
@@ -708,6 +707,16 @@ bool App::handleWidgetsSettings(int id,SettingsChange& change) {
     case 32:showWidgets(cfg.widgets,BuiltInWidget::clock,!cfg.shows(BuiltInWidget::clock));change.changed=true;break;
     case 33:showWidgets(cfg.widgets,BuiltInWidget::stats,!cfg.shows(BuiltInWidget::stats));change.changed=true;break;
     case 34:showWidgets(cfg.widgets,BuiltInWidget::weather,!cfg.shows(BuiltInWidget::weather));change.changed=true;break;
+    case 35:showWidgets(cfg.widgets,BuiltInWidget::media,!cfg.shows(BuiltInWidget::media));change.changed=true;break;
+    case 36:{auto& m=cfg.widget(BuiltInWidget::media);m.mediaLeftAlign=!m.mediaLeftAlign;change.changed=true;break;}
+    case 37:{auto& m=cfg.widget(BuiltInWidget::media);m.mediaShowAlbum=!m.mediaShowAlbum;change.changed=true;break;}
+    case 38:case 39:{
+        auto& m=cfg.widget(BuiltInWidget::media);
+        m.mediaCover=(id==39);
+        change.rebuild=updateSettingsSelection({{38,!m.mediaCover},{39,m.mediaCover}});
+        change.changed=true;
+        break;
+    }
     case 40:case 41:cfg.widgetOpacity=std::clamp(cfg.widgetOpacity+(id==40?-10:10),35,100);change.changed=true;break; // Plugins'.
     default:return false;
     }

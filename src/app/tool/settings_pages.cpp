@@ -308,6 +308,7 @@ void App::SettingsPageBuilder::widgets() {
     toggle(L"日付・時計",32,app.cfg.shows(BuiltInWidget::clock));
     toggle(L"天気",34,app.cfg.shows(BuiltInWidget::weather));
     toggle(L"システム情報",33,app.cfg.shows(BuiltInWidget::stats));
+    toggle(L"メディア",35,app.cfg.shows(BuiltInWidget::media));
     footnote(L"それぞれ別のウィジェットです。同じ位置を選んだものは、上からこの順に並びます。");
     if(!app.arrangingOff()){
         card();
@@ -323,6 +324,7 @@ void App::SettingsPageBuilder::widgets() {
     widgetLook(L"日付・時計",0,app.cfg.widget(BuiltInWidget::clock));
     widgetLook(L"天気",1,app.cfg.widget(BuiltInWidget::weather));
     widgetLook(L"システム情報",2,app.cfg.widget(BuiltInWidget::stats));
+    widgetLook(L"メディア",3,app.cfg.widget(BuiltInWidget::media));
     group(L"プラグインのウィジェット");
     const auto opacity=label(L"不透明度 "+std::to_wstring(app.cfg.widgetOpacity)+L"%");
     add(Kind::named,{opacity,action(L"下げる",40),action(L"上げる",41)});
@@ -331,18 +333,27 @@ void App::SettingsPageBuilder::widgetLook(const wchar_t* name,int widget,const W
     const int first=widgetLookFirst+widget*widgetLookStride;
     const auto corner=[&](const wchar_t* text,int at){return selected(text,first+widgetLookCorner+at,look.automatic&&look.corner==at);};
     group(name);
+    if(widget==static_cast<int>(BuiltInWidget::media)){
+        const auto design=[&](const wchar_t* text,int at,bool on){return selected(text,at,on);};
+        segments(L"デザイン",{design(L"カード",38,!look.mediaCover),design(L"カバー",39,look.mediaCover)});
+    }
     const auto style=[&](const wchar_t* text,int at){return selected(text,first+widgetLookStyle+at,static_cast<int>(look.look())==at);};
-    segments(L"スタイル",{style(L"ダーク",0),style(L"ライト",1),style(L"アクセント",2),style(L"透過",3)});
+    segments(L"スタイル",{style(L"ダーク",0),style(L"ライト",1),style(L"アクセント",2)});
     const auto size=[&](const wchar_t* text,int at){return selected(text,first+widgetLookSize+at,static_cast<int>(look.sized())==at);};
     segments(L"大きさ",{size(L"標準",0),size(L"小",1),size(L"中",2),size(L"大",3)});
     segments(L"位置",{corner(L"左下",0),corner(L"右下",1),corner(L"左上",2),corner(L"右上",3)});
     const auto opacity=label(L"不透明度 "+std::to_wstring(look.opacity)+L"%");
     add(Kind::named,{opacity,action(L"下げる",first+widgetLookFainter),action(L"上げる",first+widgetLookStronger)});
+    if(widget==static_cast<int>(BuiltInWidget::media)){
+        toggle(L"大サイズで左揃え",36,look.mediaLeftAlign);
+        toggle(L"アルバム名を表示",37,look.mediaShowAlbum);
+    }
 }
 
 void App::SettingsPageBuilder::media() {
-    group(L"トップバー");
+    group(L"トップバーとウィジェット");
     toggle(L"メディア情報を表示",22,app.cfg.showMedia);
+    toggle(L"ウィジェットに表示",35,app.cfg.shows(BuiltInWidget::media));
     footnote(L"Windows のシステムメディア制御に対応するアプリの再生情報を表示します。");
 }
 

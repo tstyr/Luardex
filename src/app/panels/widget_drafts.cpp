@@ -60,6 +60,8 @@ void App::takeInWidgets() {
             draft->widget=placed.id;draft->monitor=placed.monitor;draft->x=placed.x;draft->y=placed.y;
             draft->automatic=placed.automatic;draft->corner=placed.corner;draft->kind=placed.kind;
             draft->size=placed.size;draft->style=placed.style;draft->opacity=placed.opacity;
+            draft->mediaLeftAlign=placed.mediaLeftAlign;draft->mediaShowAlbum=placed.mediaShowAlbum;
+            draft->mediaCover=placed.mediaCover;
             draft->stackId=placed.stackId;draft->stackOrder=placed.stackOrder;draft->stackActive=placed.stackActive;
         }
         follow(*draft,placed.shown);
@@ -90,7 +92,7 @@ void App::syncBuiltInStandIns(std::vector<std::unique_ptr<DeskWidget>>& next,HWN
             [&](const auto& widget){return widget&&widget->builtIn()&&widget->widget==draft.widget;});
         auto widget=old!=widgetUi.deskWidgets.end()?std::move(*old):std::make_unique<DeskWidget>();
         widget->widget=draft.widget;
-        constexpr const wchar_t* names[builtInWidgetCount]{L"日付・時計",L"天気",L"システム情報"};
+        constexpr const wchar_t* names[builtInWidgetCount]{L"日付・時計",L"天気",L"システム情報",L"メディア"};
         widget->name=uiText(names[static_cast<size_t>(draft.kind)]);
         noteStack(*widget,members);
         placeDeskWidget(*widget,draft,owner);
@@ -228,7 +230,8 @@ void App::paintBuiltInStandIn(DeskWidget& widget) {
     RECT client{};
     if(!draft||!widget.window||!GetClientRect(widget.window,&client)||IsRectEmpty(&client))return;
     SIZE size{static_cast<LONG>(width(client)),static_cast<LONG>(height(client))};
-    const auto picture=drawWidget(builtInStyle(draft->kind,draft->sized(),draft->look(),widget.dpi?widget.dpi:dpi),size,widgetContent(draft->kind,draft->sized(),builtInContent(draft->kind,draft->sized())));
+    const auto picture=drawWidget(builtInStyle(draft->kind,draft->sized(),draft->look(),widget.dpi?widget.dpi:dpi),size,
+        widgetContent(draft->kind,draft->sized(),builtInContent(draft->kind,draft->sized(),draft->mediaLeftAlign,draft->mediaShowAlbum,draft->mediaCover)));
     ui::DibCanvas marks(size.cx,size.cy);
     if(!picture||!marks){log(L"Widget to arrange could not be drawn");return;}
     const DeskScale scale(*this,widget);
@@ -253,7 +256,7 @@ WidgetPlaces App::widgetPlaces() const {
     WidgetPlaces places;
     for(const auto& each:widgetUi.draft)
         places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic,each.size,each.style,each.opacity,each.visible,
-            each.stackId,each.stackOrder,each.stackActive});
+            each.stackId,each.stackOrder,each.stackActive,each.mediaLeftAlign,each.mediaShowAlbum,each.mediaCover});
     return places;
 }
 
@@ -273,6 +276,8 @@ void App::stepWidgetHistory(bool redo) {
             draft.automatic=place.automatic;draft.size=place.size;draft.style=place.style;draft.opacity=place.opacity;
             draft.visible=place.visible;
             draft.stackId=place.stackId;draft.stackOrder=place.stackOrder;draft.stackActive=place.stackActive;
+            draft.mediaLeftAlign=place.mediaLeftAlign;draft.mediaShowAlbum=place.mediaShowAlbum;
+            draft.mediaCover=place.mediaCover;
         }
     syncDeskWidgets(); // Which of them there are, and what the plugins draw.
     if(!widgetUi.toolbar)return;

@@ -16,7 +16,7 @@ struct Notice {
 using NoticeKey=std::pair<unsigned,long long>; // id and creation time
 inline NoticeKey keyOf(const Notice& notice) {return {notice.id,notice.time};}
 struct NowPlaying {
-    std::wstring title, artist, app;
+    std::wstring title, artist, album, app;
     bool playing{}, toggle{}, next{}, previous{}, seek{};
     long long position{}, length{}, start{};
     long long minSeek{}, maxSeek{};

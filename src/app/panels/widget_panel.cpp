@@ -10,22 +10,27 @@
 namespace dx {
 namespace {
 constexpr wchar_t lookPanelClass[]=L"DesktopExtension.WidgetPanel";
-constexpr int tabFirst=10,styleFirst=20,givenSizeFirst=24,sizeFirst=30,fieldFirst=40,cornerFirst=50,edgeFirst=60,panelDisplay=70,panelSettings=71,
-    panelCopy=72,panelRemove=73,panelStack=74,stackFirst=75,addFirst=80,offerFirst=90;
+constexpr int tabFirst=10,styleFirst=20,givenSizeFirst=25,sizeFirst=30,fieldFirst=40,cornerFirst=50,edgeFirst=60,panelDisplay=70,panelSettings=71,
+    panelCopy=72,panelRemove=73,panelStack=74,stackFirst=75,panelMediaAlign=78,panelMediaAlbum=79,addFirst=80,offerFirst=90,designFirst=100;
+static_assert(styleFirst+static_cast<int>(pluginWidgetChoices)<=givenSizeFirst&&
+    givenSizeFirst+static_cast<int>(pluginWidgetChoices)<=sizeFirst&&offerFirst+7<=designFirst);
 enum PanelPage { looksPage,placePage,addPage };
 enum PanelField { fieldX,fieldY,fieldWide,fieldHigh,fieldOpacity };
-constexpr int panelWide=344,panelHigh=594,panelPad=16,panelGap=4; // DIP, as below.
+constexpr int panelWide=356,panelHigh=650,panelPad=16,panelGap=4; // DIP, as below.
 constexpr int rowHigh=32,captionHigh=20,tabTop=46,contentTop=88;
-constexpr int sampleTop=contentTop+captionHigh+rowHigh+8+captionHigh+2;
-constexpr int sampleWide=152,sampleHigh=150,sampleGap=8,sampleCaption=26;
+constexpr int styleBlockH=captionHigh+rowHigh+8;
+constexpr int sampleTop=contentTop+styleBlockH+captionHigh+2;
+constexpr int sampleWide=158,sampleHigh=150,sampleGap=8,sampleCaption=26;
 constexpr int sampleScale=36; // Percent.
 constexpr int fieldCaption=34;
-constexpr int footerTop=panelHigh-panelPad-rowHigh,addTop=contentTop+captionHigh+2,offerTop=addTop+rowHigh+10+captionHigh+2;
+constexpr int footerTop=panelHigh-panelPad-rowHigh,addTop=contentTop+captionHigh+2,
+    offerTop=addTop+2*(rowHigh+panelGap)+10+captionHigh+2;
 constexpr size_t offerLimit=7;
 constexpr std::array tabNames{L"見た目",L"詳細",L"追加"};
-constexpr std::array styleNames{L"ダーク",L"ライト",L"アクセント",L"透過"};
+constexpr std::array styleNames{L"ダーク",L"ライト",L"アクセント"};
+constexpr std::array designNames{L"カード",L"カバー"};
 constexpr std::array sizeNames{L"標準",L"小",L"中",L"大"};
-constexpr std::array addNames{L"日付・時計",L"天気",L"システム情報"}; // As BuiltInWidget.
+constexpr std::array addNames{L"日付・時計",L"天気",L"システム情報",L"メディア"}; // As BuiltInWidget.
 constexpr std::array cornerNames{L"左下",L"右下",L"左上",L"右上"}; // As the settings keep them.
 constexpr std::array edgeNames{L"左",L"左右の中央",L"右",L"上",L"上下の中央",L"下"}; // As WidgetEdge.
 constexpr std::array stackNames{L"前へ",L"次へ",L"スタック解除"};
@@ -33,8 +38,8 @@ constexpr std::array fieldCaptions{L"横",L"縦",L"幅",L"高さ",L"%"};
 constexpr std::array fieldNames{L"左からの位置",L"上からの位置",L"幅",L"高さ",L"不透明度"};
 
 // The rows of the page with the numbers, from the top. Those a widget has no use for leave no gap.
-struct PlaceRows { int place{},size{},edges{},opacity{},display{},stack{},settings{}; };
-PlaceRows placeRows(bool builtIn,bool displays,bool settings) {
+struct PlaceRows { int place{},size{},edges{},opacity{},display{},stack{},media{},settings{}; };
+PlaceRows placeRows(bool builtIn,bool displays,bool settings,bool media) {
     PlaceRows rows;
     int top=contentTop;
     const auto take=[&](int& row,int lines=1){ row=top+captionHigh+2; top=row+lines*(rowHigh+panelGap)+6; };
@@ -42,6 +47,7 @@ PlaceRows placeRows(bool builtIn,bool displays,bool settings) {
     if(builtIn)take(rows.opacity);
     if(displays)take(rows.display);
     take(rows.stack);
+    if(media)take(rows.media);
     if(settings)rows.settings=footerTop-rowHigh-panelGap;
     return rows;
 }
@@ -60,7 +66,8 @@ const PluginWidget* App::selectedDeclaration() {
 bool App::widgetHasSettings() {
     const auto* widget=selectedWidget();
     if(!widget)return false;
-    if(const auto* draft=widget->builtIn()?draftOf(*widget):nullptr)return draft->kind==BuiltInWidget::weather;
+    if(const auto* draft=widget->builtIn()?draftOf(*widget):nullptr)
+        return draft->kind==BuiltInWidget::weather||draft->kind==BuiltInWidget::media;
     const auto* declared=selectedDeclaration();
     return declared&&declared->settings;
 }
@@ -70,8 +77,10 @@ void App::openWidgetSettings() {
     const auto* widget=selectedWidget();
     if(!widget||!widgetHasSettings())return;
     const auto plugin=widget->plugin,name=widget->widget;
+    const auto* draft=widget->builtIn()?draftOf(*widget):nullptr;
+    const bool mediaKind=draft&&draft->kind==BuiltInWidget::media;
     finishWidgetArrange(true);
-    if(plugin.empty())page=weatherPage;
+    if(plugin.empty())page=mediaKind?mediaPage:weatherPage;
     else{
         page=pluginsPage;pluginPage.editId=plugin;pluginPage.editWidget=name;
         // What was typed there before could leave this plugin out. The box may still be on screen with those words.
@@ -105,7 +114,8 @@ void App::toggleWidgetPanel() {
         if(control&&first)SetWindowLongPtrW(control,GWL_STYLE,GetWindowLongPtrW(control,GWL_STYLE)|WS_GROUP);
     };
     for(size_t i=0;i<tabNames.size();++i)add(tabNames[i],tabFirst+static_cast<int>(i),!i);
-    for(size_t i=0;i<styleNames.size();++i)add(styleNames[i],styleFirst+static_cast<int>(i),!i);
+    for(size_t i=0;i<pluginWidgetChoices;++i)add(i<styleNames.size()?styleNames[i]:L"",styleFirst+static_cast<int>(i),!i);
+    for(size_t i=0;i<designNames.size();++i)add(designNames[i],designFirst+static_cast<int>(i),!i);
     for(size_t i=0;i<pluginWidgetChoices;++i)add(L"",givenSizeFirst+static_cast<int>(i),!i);
     for(size_t i=0;i<sizeNames.size();++i)add(sizeNames[i],sizeFirst+static_cast<int>(i),!i);
     const auto field=[&](PanelField which){
@@ -121,6 +131,8 @@ void App::toggleWidgetPanel() {
     add(L"",panelDisplay,true);
     add(L"いちばん近いウィジェットに重ねる",panelStack,true);
     for(size_t i=0;i<stackNames.size();++i)add(stackNames[i],stackFirst+static_cast<int>(i),!i);
+    add(L"大サイズで左揃え",panelMediaAlign,true);
+    add(L"アルバム名を表示",panelMediaAlbum,false);
     add(L"確定して設定を開く",panelSettings,true);
     for(size_t i=0;i<addNames.size();++i)add(addNames[i],addFirst+static_cast<int>(i),!i);
     for(size_t i=0;i<offerLimit;++i)add(L"",offerFirst+static_cast<int>(i),!i);
@@ -163,21 +175,29 @@ void App::layoutWidgetPanel() {
         for(int i=0;i<static_cast<int>(count);++i)
             place(first+i,panelPad+i%columns*each,y+i/columns*(rowHigh+panelGap),each-panelGap,rowHigh);
     };
-    row(tabFirst,tabNames.size(),tabTop,static_cast<int>(tabNames.size()));
-    row(styleFirst,styleNames.size(),contentTop+captionHigh,static_cast<int>(styleNames.size()));
+    const auto* selected=selectedWidget();
+    const auto* selectedDraft=selected?draftOf(*selected):nullptr;
     const auto* offered=selectedDeclaration(); // Without looks to pick from, its sizes go up.
+    const bool isMedia=selected&&selected->builtIn()&&selectedDraft&&selectedDraft->kind==BuiltInWidget::media;
+    const size_t styleColumns=selected&&selected->builtIn()?styleNames.size():
+        (offered&&!offered->styles.empty()?offered->styles.size():styleNames.size());
+    const int styleRowTop=isMedia?contentTop+styleBlockH+captionHigh:contentTop+captionHigh;
+    const int sizesTop=isMedia?sampleTop+styleBlockH:sampleTop;
+    row(tabFirst,tabNames.size(),tabTop,static_cast<int>(tabNames.size()));
+    row(designFirst,designNames.size(),contentTop+captionHigh,static_cast<int>(designNames.size()));
+    row(styleFirst,styleColumns,styleRowTop,static_cast<int>(styleColumns));
     row(givenSizeFirst,pluginWidgetChoices,(offered&&offered->styles.empty()?contentTop+captionHigh:sampleTop),static_cast<int>(pluginWidgetChoices));
     for(int i=0;i<static_cast<int>(sizeNames.size());++i)
-        place(sizeFirst+i,panelPad+i%2*(sampleWide+sampleGap),sampleTop+i/2*(sampleHigh+sampleGap),sampleWide,sampleHigh);
-    const auto* selected=selectedWidget();
-    const auto rows=placeRows(selected&&selected->builtIn(),widgetUi.screens.size()>1,widgetHasSettings());
+        place(sizeFirst+i,panelPad+i%2*(sampleWide+sampleGap),sizesTop+i/2*(sampleHigh+sampleGap),sampleWide,sampleHigh);
+    const auto rows=placeRows(selected&&selected->builtIn(),widgetUi.screens.size()>1,widgetHasSettings(),isMedia);
     row(cornerFirst,cornerNames.size(),rows.size,static_cast<int>(cornerNames.size()));
     row(edgeFirst,edgeNames.size(),rows.edges,3);
     row(panelDisplay,1,rows.display,1);
     row(panelStack,1,rows.stack,1);
     row(stackFirst,stackNames.size(),rows.stack,static_cast<int>(stackNames.size()));
+    row(panelMediaAlign,2,rows.media,2);
     row(panelSettings,1,rows.settings,1);
-    row(addFirst,addNames.size(),addTop,static_cast<int>(addNames.size()));
+    row(addFirst,addNames.size(),addTop,2);
     row(offerFirst,offerLimit,offerTop,1);
     row(panelCopy,2,footerTop,2);
     for(size_t i=0;i<fieldNames.size();++i){
@@ -193,7 +213,9 @@ void App::layoutWidgetPanel() {
 // Where a field is drawn on the panel; the control is the line inside it.
 RECT App::widgetFieldFace(int which) {
     const auto* selected=selectedWidget();
-    const auto rows=placeRows(selected&&selected->builtIn(),widgetUi.screens.size()>1,widgetHasSettings());
+    const auto* draft=selected?draftOf(*selected):nullptr;
+    const bool isMedia=selected&&selected->builtIn()&&draft&&draft->kind==BuiltInWidget::media;
+    const auto rows=placeRows(selected&&selected->builtIn(),widgetUi.screens.size()>1,widgetHasSettings(),isMedia);
     const int top=which<fieldWide?rows.place:which<fieldOpacity?rows.size:rows.opacity,half=(panelWide-2*panelPad-8)/2;
     // The unit of the opacity stands behind it, where the others have their name in front.
     const int left=which==fieldOpacity?panelPad:panelPad+which%2*(half+8)+fieldCaption;
@@ -225,11 +247,15 @@ void App::updateWidgetPanel() {
     const auto called=[&](int id,const std::wstring& name){
         if(const auto control=GetDlgItem(widgetUi.panel,id);control&&windowText(control)!=name)SetWindowTextW(control,name.c_str());
     };
-    for(size_t i=0;i<styleNames.size();++i){
+    const bool isMediaLooks=looks&&builtIn&&draft&&draft->kind==BuiltInWidget::media;
+    each(designFirst,designNames.size(),isMediaLooks,[&](size_t i){return (i==1)==draft->mediaCover;});
+    for(size_t i=0;i<pluginWidgetChoices;++i){
         const int id=styleFirst+static_cast<int>(i);
-        const bool there=looks&&draft&&(builtIn||(offered&&i<offered->styles.size()));
+        const bool builtInStyle=builtIn&&i<styleNames.size();
+        const bool there=looks&&draft&&(builtInStyle||(offered&&i<offered->styles.size()));
         if(there)called(id,builtIn?uiText(styleNames[i]):offered->styles[i].name);
         show(id,there,there&&(builtIn?static_cast<size_t>(draft->look())==i:offered->styled(draft->style)==offered->styles[i].id));
+        if(const auto control=GetDlgItem(widgetUi.panel,id))EnableWindow(control,TRUE);
     }
     for(size_t i=0;i<pluginWidgetChoices;++i){
         const int id=givenSizeFirst+static_cast<int>(i);
@@ -258,8 +284,11 @@ void App::updateWidgetPanel() {
         show(panelDisplay,widgetUi.screens.size()>1);
     }else show(panelDisplay,false);
     const bool stacked=widget&&widget->stack.count>1;
+    const bool isMedia=numbers&&builtIn&&draft&&draft->kind==BuiltInWidget::media;
     show(panelStack,numbers&&!stacked);
     each(stackFirst,stackNames.size(),numbers&&stacked,[](size_t){return false;});
+    show(panelMediaAlign,isMedia,isMedia&&draft->mediaLeftAlign);
+    show(panelMediaAlbum,isMedia,isMedia&&draft->mediaShowAlbum);
     show(panelSettings,numbers&&widgetHasSettings());
     const auto enable=[&](int id,bool usable){
         const auto control=GetDlgItem(widgetUi.panel,id);
@@ -437,7 +466,7 @@ void App::drawWidgetSample(HDC dc,const RECT& area,const WidgetDraft& draft) {
     const UINT tiny=static_cast<UINT>(std::max(1,MulDiv(static_cast<int>(scaledDpi(dpi,cfg.uiScale)),sampleScale,100)));
     const SIZE size=builtInWidgetSize(draft.kind,draft.sized(),tiny);
     const auto picture=drawWidget(builtInStyle(draft.kind,draft.sized(),draft.look(),tiny),size,
-        widgetContent(draft.kind,draft.sized(),builtInContent(draft.kind,draft.sized())));
+        widgetContent(draft.kind,draft.sized(),builtInContent(draft.kind,draft.sized(),draft.mediaLeftAlign,draft.mediaShowAlbum,draft.mediaCover)));
     if(!picture){log(L"Widget sample could not be drawn");return;}
     const int left=area.left+(static_cast<int>(width(area))-size.cx)/2,top=area.top+(static_cast<int>(height(area))-size.cy)/2;
     if(!AlphaBlend(dc,left,top,size.cx,size.cy,picture->dc,0,0,size.cx,size.cy,{AC_SRC_OVER,0,255,AC_SRC_ALPHA}))
@@ -474,7 +503,8 @@ void App::drawWidgetPanelButton(const DRAWITEMSTRUCT& item) {
                 drawWidgetSample(dc,backdrop,shown);
             }
         }
-        ui::label(dc,windowText(control),text,within(id,sizeFirst,sizeNames.size())||within(id,edgeFirst,edgeNames.size())||within(id,addFirst,addNames.size())?smallFont:font,
+        const bool mediaOption=id==panelMediaAlign||id==panelMediaAlbum;
+        ui::label(dc,windowText(control),text,mediaOption||within(id,sizeFirst,sizeNames.size())||within(id,edgeFirst,edgeNames.size())||within(id,addFirst,addNames.size())?smallFont:font,
             !usable?ui::readable(c.quiet,c.quiet,c.card):chosen?c.accent:c.text,
             DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
     });
@@ -513,6 +543,8 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(within(id,edgeFirst,edgeNames.size())){self->alignWidget(id-edgeFirst);return 0;}
         if(id==panelDisplay){self->moveWidgetToNextDisplay();return 0;}
         if(id==panelSettings){self->openWidgetSettings();return 0;}
+        if(id==panelMediaAlign){self->changeWidgetDraft([](WidgetDraft& draft){draft.mediaLeftAlign=!draft.mediaLeftAlign;});return 0;}
+        if(id==panelMediaAlbum){self->changeWidgetDraft([](WidgetDraft& draft){draft.mediaShowAlbum=!draft.mediaShowAlbum;});return 0;}
         if(id==panelStack){self->stackOnNearest();return 0;}
         if(within(id,stackFirst,stackNames.size())){
             const auto* widget=self->selectedWidget();
@@ -547,7 +579,10 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 });
             return 0;
         }
-        if(within(id,styleFirst,styleNames.size()))self->changeWidgetDraft([&](WidgetDraft& draft){
+        if(within(id,designFirst,designNames.size()))self->changeWidgetDraft([&](WidgetDraft& draft){
+            draft.mediaCover=(id-designFirst)==1;
+        });
+        else if(within(id,styleFirst,styleNames.size()))self->changeWidgetDraft([&](WidgetDraft& draft){
             const auto look=static_cast<WidgetLook>(id-styleFirst);
             if(look!=draft.look())draft.style=widgetStyleNames[static_cast<size_t>(look)]; // A name not known here is kept.
         });
@@ -596,11 +631,20 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                     line(self->uiText(L"このウィジェットの大きさは、右下の印をドラッグして変えられます。"),top,60,self->font,c.quiet,DT_WORDBREAK);
                     return;
                 }
-                caption(L"スタイル",contentTop-2);
-                caption(L"大きさ",sampleTop-captionHigh-2);
+                const auto* selectedDraft=self->draftOf(*widget);
+                if(selectedDraft&&selectedDraft->kind==BuiltInWidget::media){
+                    caption(L"デザイン",contentTop-2);
+                    caption(L"スタイル",contentTop+styleBlockH-2);
+                    caption(L"大きさ",sampleTop+styleBlockH-captionHigh-2);
+                }else{
+                    caption(L"スタイル",contentTop-2);
+                    caption(L"大きさ",sampleTop-captionHigh-2);
+                }
                 return;
             }
-            const auto rows=placeRows(builtIn,self->widgetUi.screens.size()>1,self->widgetHasSettings());
+            const auto* selectedDraft=widget?self->draftOf(*widget):nullptr;
+            const bool isMedia=builtIn&&selectedDraft&&selectedDraft->kind==BuiltInWidget::media;
+            const auto rows=placeRows(builtIn,self->widgetUi.screens.size()>1,self->widgetHasSettings(),isMedia);
             constexpr int above=captionHigh+2;
             caption(L"位置",rows.place-above);
             caption(builtIn?L"隅に並べる":L"大きさ",rows.size-above);
@@ -610,6 +654,7 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             // How many there are, and which of them is seen.
             line(self->uiText(L"重ね置き")+(widget->stack.count<2?std::wstring{}:L"（"+std::to_wstring(widget->stack.index+1)+L" / "+
                 std::to_wstring(widget->stack.count)+L"）"),rows.stack-above,captionHigh,self->smallFont,c.quiet);
+            if(rows.media)caption(L"メディア表示",rows.media-above);
             for(int i=0;i<static_cast<int>(fieldNames.size());++i){
                 const auto edit=GetDlgItem(hwnd,fieldFirst+i);
                 if(!edit||!(GetWindowLongPtrW(edit,GWL_STYLE)&WS_VISIBLE))continue;

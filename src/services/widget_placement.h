@@ -8,7 +8,7 @@
 namespace dx {
 inline constexpr size_t builtInPlacementLimit=12;
 inline constexpr std::array<std::wstring_view,widgetLookKinds> widgetStyleNames{L"card",L"light",L"accent",L"clear"};
-inline constexpr std::array<std::wstring_view,builtInWidgetCount> builtInWidgetNames{L"clock",L"weather",L"stats"};
+inline constexpr std::array<std::wstring_view,builtInWidgetCount> builtInWidgetNames{L"clock",L"weather",L"stats",L"media"};
 
 inline constexpr std::array<std::wstring_view,widgetSizeCount> widgetSizeNames{L"standard",L"small",L"medium",L"large"};
 inline WidgetSize widgetSizeNamed(std::wstring_view name) {
@@ -35,6 +35,9 @@ struct WidgetPlacement {
     std::wstring stackId{};             // Those with the same one lie on top of each other, also those of plugins.
     int stackOrder{};
     bool stackActive{true};             // It is the one in front (widget_stack_group.h).
+    bool mediaLeftAlign{};              // Large media widget aligns text (and card artwork) left like compact.
+    bool mediaShowAlbum{};              // Show album title alongside artist (hidden by default).
+    bool mediaCover{};                  // Media widget uses full-bleed cover design with blurred bottom.
     WidgetLook look() const { return widgetStyleNamed(style); }
     void dress(WidgetLook to){ style=widgetStyleNames[static_cast<size_t>(to)]; }
     bool transparent() const { return look()==WidgetLook::clear; }

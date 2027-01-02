@@ -4,9 +4,30 @@
 #include <oleacc.h>
 
 namespace dx {
-WidgetContent App::builtInContent(BuiltInWidget kind,WidgetSize size) const {
+WidgetContent App::builtInContent(BuiltInWidget kind,WidgetSize size,bool mediaLeftAlign,bool mediaShowAlbum,bool mediaCover) const {
     if(kind==BuiltInWidget::weather)return weatherContent(size,weatherUi.forecast);
     if(kind==BuiltInWidget::stats)return statsContent(size,metrics.cpu,metrics.ram,metrics.history);
+    if(kind==BuiltInWidget::media){
+        const auto& media=snapshot.media;
+        MediaWidgetInput input;
+        input.active=!media.title.empty()||!media.app.empty();
+        input.playing=media.playing;
+        input.canPrevious=media.previous;
+        input.canToggle=media.toggle;
+        input.canNext=media.next;
+        input.leftAlign=mediaLeftAlign;
+        input.showAlbum=mediaShowAlbum;
+        input.cover=mediaCover;
+        input.hasTimeline=media.length>0;
+        input.position=media.pendingPosition?*media.pendingPosition:media.positionNow(ticks());
+        input.length=media.length;
+        input.title=media.title;
+        input.artist=media.artist;
+        input.album=media.album;
+        input.artId=mediaUi.widgetArtId;
+        input.art=mediaUi.widgetArt;
+        return mediaContent(size,input);
+    }
     return {};
 }
 std::wstring App::shellFace() const {
@@ -46,7 +67,7 @@ void App::updateWidgets() {
         if(behindInStack(members,{},placed.id))continue; // Not drawn until it comes to the front. The CPU is still sampled: its line would have a gap.
         WidgetItem item{placed.id,placed.kind,placed.look(),placed.opacity,placed.corner,{},{},placed.sized()};
         if(!placed.automatic)item.spot=builtInSpot(placed.kind,item.size,placed.monitor,placed.x,placed.y);
-        item.content=builtInContent(placed.kind,item.size);
+        item.content=builtInContent(placed.kind,item.size,placed.mediaLeftAlign,placed.mediaShowAlbum,placed.mediaCover);
         items.push_back(std::move(item));
     }
     if(!widgets.update(screen.rcMonitor,dpi,items,shellFace(),widgetAccent(),widgetContrast()))log(L"Widget desktop attachment unavailable");
@@ -195,6 +216,7 @@ void App::shutdown() {
     if(pluginIconFont){DeleteObject(pluginIconFont);pluginIconFont=nullptr;}
     mediaUi.spectrum.close();
     mediaUi.art.reset();mediaUi.artStream.Reset();
+    mediaUi.widgetArt.reset();mediaUi.widgetArtId=0;
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
     closeMixer();
     outputs.close();

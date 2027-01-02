@@ -38,6 +38,40 @@ std::optional<ui::Rgb> artworkAccent(Gdiplus::Bitmap& art) {
     sample.UnlockBits(&data);
     return accent;
 }
+// Scaled copy of album art for the desktop media widget so redraws do not decode the cover again.
+std::shared_ptr<const WidgetImage> makeWidgetArtwork(Gdiplus::Bitmap& art) {
+    const UINT srcW=art.GetWidth(),srcH=art.GetHeight();
+    if(!srcW||!srcH)return nullptr;
+    constexpr int maxSide=256;
+    const double scale=std::min(1.0,static_cast<double>(maxSide)/static_cast<double>(std::max(srcW,srcH)));
+    const int dstW=std::max(1,static_cast<int>(std::lround(srcW*scale)));
+    const int dstH=std::max(1,static_cast<int>(std::lround(srcH*scale)));
+    Gdiplus::Bitmap scaled(dstW,dstH,PixelFormat32bppARGB);
+    if(scaled.GetLastStatus()!=Gdiplus::Ok)return nullptr;
+    {
+        Gdiplus::Graphics graphics(&scaled);
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+        graphics.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);
+        if(graphics.DrawImage(&art,Gdiplus::Rect(0,0,dstW,dstH),0,0,static_cast<INT>(srcW),static_cast<INT>(srcH),
+            Gdiplus::UnitPixel)!=Gdiplus::Ok)return nullptr;
+    }
+    Gdiplus::BitmapData data{};
+    Gdiplus::Rect all(0,0,dstW,dstH);
+    if(scaled.LockBits(&all,Gdiplus::ImageLockModeRead,PixelFormat32bppARGB,&data)!=Gdiplus::Ok)return nullptr;
+    auto image=std::make_shared<WidgetImage>();
+    image->width=dstW;
+    image->height=dstH;
+    image->pixels.resize(static_cast<size_t>(dstW)*static_cast<size_t>(dstH));
+    const auto stride=static_cast<std::ptrdiff_t>(data.Stride);
+    const auto* first=static_cast<const BYTE*>(data.Scan0);
+    for(int y=0;y<dstH;++y){
+        const auto* row=stride>=0?first+y*stride:first+(dstH-1-y)*(-stride);
+        std::memcpy(image->pixels.data()+static_cast<size_t>(y)*static_cast<size_t>(dstW),row,static_cast<size_t>(dstW)*4);
+    }
+    scaled.UnlockBits(&data);
+    return image;
+}
 }
 
 void App::loadArtwork() {
@@ -45,6 +79,8 @@ void App::loadArtwork() {
     mediaUi.albumAccent.reset();
     mediaUi.art.reset();
     mediaUi.artStream.Reset();
+    mediaUi.widgetArt.reset();
+    mediaUi.widgetArtId=0;
     if(snapshot.media.artwork.empty())return;
     mediaUi.artStream.Attach(SHCreateMemStream(snapshot.media.artwork.data(),static_cast<UINT>(snapshot.media.artwork.size())));
     if(mediaUi.artStream){
@@ -59,6 +95,9 @@ void App::loadArtwork() {
             }
             if(n)mediaUi.albumTint=RGB(r/n,g/n,b/n);
             mediaUi.albumAccent=artworkAccent(*bitmap);
+            mediaUi.widgetArt=makeWidgetArtwork(*bitmap);
+            static unsigned long long nextArtId=0;
+            if(mediaUi.widgetArt)mediaUi.widgetArtId=++nextArtId;
             mediaUi.art=std::move(bitmap);
         }
     }

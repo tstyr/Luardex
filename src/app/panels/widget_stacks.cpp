@@ -141,18 +141,32 @@ void App::dropStackCovers() {
 }
 
 void App::syncStackCovers(const StackMembers& members) {
+    const bool mediaActive=!snapshot.media.title.empty()||!snapshot.media.app.empty();
     std::vector<std::unique_ptr<StackCover>> next;
     for(const auto& member:members){
-        if(!member.plugin.empty()||member.stackId.empty()||!member.stackActive)continue;
+        if(!member.plugin.empty())continue;
+        const auto placed=std::find_if(cfg.widgets.begin(),cfg.widgets.end(),
+            [&](const WidgetPlacement& each){return each.id==member.widget;});
+        const bool isMedia=placed!=cfg.widgets.end()&&placed->kind==BuiltInWidget::media;
+        const auto stack=member.stackId.empty()?WidgetStackInfo{}:stackInfo(members,member);
+        const bool isStack=!member.stackId.empty()&&member.stackActive&&stack.count>1;
+        if(!isStack&&(!isMedia||!mediaActive))continue;
+        if(!member.stackId.empty()&&!member.stackActive)continue;
         const auto spot=widgets.spot(member.widget);
         if(!spot)continue; // The desktop did not take it.
         const auto old=std::find_if(widgetUi.stackCovers.begin(),widgetUi.stackCovers.end(),
-            [&](const auto& cover){return cover&&cover->stackId==member.stackId;});
+            [&](const auto& cover){return cover&&cover->widgetId==member.widget;});
         auto cover=old!=widgetUi.stackCovers.end()?std::move(*old):std::make_unique<StackCover>();
-        const auto stack=stackInfo(members,member);
-        const bool marked=cover->over||widgetUi.stackCycled==member.stackId;
-        bool stale=!EqualRect(&cover->box,&spot->box)||cover->dpi!=spot->dpi||cover->stack!=stack||cover->marked!=marked;
-        cover->stackId=member.stackId;cover->box=spot->box;cover->dpi=spot->dpi;cover->stack=stack;
+        const WidgetSize mediaSize=isMedia?placed->sized():WidgetSize::standard;
+        const bool mediaCover=isMedia&&placed->mediaCover;
+        const bool marked=isStack&&(cover->over||widgetUi.stackCycled==member.stackId);
+        bool stale=!EqualRect(&cover->box,&spot->box)||cover->dpi!=spot->dpi||cover->stack!=stack||cover->marked!=marked||
+            cover->media!=isMedia||cover->mediaActive!=(isMedia&&mediaActive)||cover->mediaSize!=mediaSize||
+            cover->mediaCover!=mediaCover;
+        cover->stackId=isStack?member.stackId:std::wstring{};cover->widgetId=member.widget;
+        cover->box=spot->box;cover->dpi=spot->dpi;cover->stack=isStack?stack:WidgetStackInfo{};
+        cover->media=isMedia;cover->mediaActive=isMedia&&mediaActive;cover->mediaSize=mediaSize;cover->mediaCover=mediaCover;
+        if(!cover->mediaActive)cover->hoveredButton=0;
         if(!cover->window&&ticks()>=cover->retry){
             cover->retry=ticks()+stackCoverRetry;
             static bool classReady=false;
@@ -166,8 +180,8 @@ void App::syncStackCovers(const StackMembers& members) {
             }
             const HWND owner=classReady?DesktopHost::icons():nullptr;
             if(owner)cover->window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_LAYERED,stackCoverClass,
-                uiText(L"重ねたウィジェット").c_str(),WS_POPUP,spot->box.left,spot->box.top,1,1,owner,nullptr,instance(),this);
-            if(!cover->window)log(L"The stack of widgets takes no wheel: no window over it");
+                uiText(isStack?L"重ねたウィジェット":L"メディアウィジェット").c_str(),WS_POPUP,spot->box.left,spot->box.top,1,1,owner,nullptr,instance(),this);
+            if(!cover->window)log(L"The widget cover could not be created");
             else SetWindowPos(cover->window,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
             stale=true;
         }
@@ -178,17 +192,43 @@ void App::syncStackCovers(const StackMembers& members) {
     widgetUi.stackCovers=std::move(next);
 }
 
-// Almost clear: a pixel without any opacity would let the pointer through.
+// Almost clear: a pixel without any opacity would let the pointer through. For a standalone media widget only
+// the transport buttons catch the pointer, leaving the rest transparent to the desktop.
 void App::paintStackCover(StackCover& cover) {
     SIZE size{static_cast<LONG>(width(cover.box)),static_cast<LONG>(height(cover.box))};
     ui::DibCanvas picture(size.cx,size.cy);
     if(!picture){log(L"The marks of a stack could not be drawn");return;}
-    cover.marked=cover.over||widgetUi.stackCycled==cover.stackId;
+    const bool hasStack=cover.stack.count>1;
+    cover.marked=hasStack&&(cover.over||widgetUi.stackCycled==cover.stackId);
     const RECT area{0,0,size.cx,size.cy};
-    if(cover.marked&&!ui::paintTransparent(picture.pixels,size.cx,size.cy,
-        [&](HDC dc,COLORREF){paintStackDots(dc,area,cover.stack,cover.dpi);}))log(L"The marks of a stack could not be drawn");
-    const size_t count=static_cast<size_t>(size.cx)*static_cast<size_t>(size.cy);
-    for(size_t i=0;i<count;++i)if(!(picture.pixels[i]>>24))picture.pixels[i]=1u<<24;
+    const auto buttons=cover.media&&cover.mediaActive?mediaWidgetButtons(cover.mediaSize,true,cover.mediaCover):std::vector<MediaWidgetButton>{};
+    const bool drawHover=cover.hoveredButton!=0&&std::any_of(buttons.begin(),buttons.end(),
+        [&](const MediaWidgetButton& each){return each.command==cover.hoveredButton;});
+    if((cover.marked||drawHover)&&!ui::paintTransparent(picture.pixels,size.cx,size.cy,[&](HDC dc,COLORREF){
+        if(cover.marked)paintStackDots(dc,area,cover.stack,cover.dpi);
+        if(drawHover){
+            const auto c=palette();
+            const COLORREF ring=highContrast()?c.text:c.focus;
+            for(const auto& btn:buttons)if(btn.command==cover.hoveredButton){
+                RECT box{dip(btn.area.left,cover.dpi),dip(btn.area.top,cover.dpi),
+                    dip(btn.area.right,cover.dpi),dip(btn.area.bottom,cover.dpi)};
+                ui::card(dc,box,std::max(1,static_cast<int>(height(box))/2),CLR_INVALID,ring);
+            }
+        }
+    }))log(L"The marks of a stack could not be drawn");
+    if(hasStack){
+        const size_t count=static_cast<size_t>(size.cx)*static_cast<size_t>(size.cy);
+        for(size_t i=0;i<count;++i)if(!(picture.pixels[i]>>24))picture.pixels[i]=1u<<24;
+    }else for(const auto& btn:buttons){
+        const LONG x0=std::clamp<LONG>(dip(btn.area.left,cover.dpi),0,size.cx);
+        const LONG y0=std::clamp<LONG>(dip(btn.area.top,cover.dpi),0,size.cy);
+        const LONG x1=std::clamp<LONG>(dip(btn.area.right,cover.dpi),0,size.cx);
+        const LONG y1=std::clamp<LONG>(dip(btn.area.bottom,cover.dpi),0,size.cy);
+        for(LONG y=y0;y<y1;++y)for(LONG x=x0;x<x1;++x){
+            auto& pixel=picture.pixels[static_cast<size_t>(y)*static_cast<size_t>(size.cx)+static_cast<size_t>(x)];
+            if(!(pixel>>24))pixel=1u<<24;
+        }
+    }
     POINT origin{},at{cover.box.left,cover.box.top};
     BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
     if(!UpdateLayeredWindow(cover.window,nullptr,&at,&size,picture.dc,&origin,0,&blend,ULW_ALPHA))
@@ -203,34 +243,56 @@ LRESULT CALLBACK App::stackCoverProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     StackCover* cover{};
     if(self)for(const auto& each:self->widgetUi.stackCovers)if(each&&each->window==hwnd)cover=each.get();
     if(!cover)return msg==WM_MOUSEACTIVATE?MA_NOACTIVATE:DefWindowProcW(hwnd,msg,w,l);
-    const auto over=[&](bool on){
-        if(cover->over==on)return;
+    const auto mediaButtonAt=[&](POINT pt)->int{
+        if(!cover->media||!cover->mediaActive)return 0;
+        const auto& media=self->snapshot.media;
+        for(const auto& btn:mediaWidgetButtons(cover->mediaSize,true,cover->mediaCover)){
+            const bool usable=btn.command==2?media.previous:btn.command==3?media.next:media.toggle;
+            if(!usable)continue;
+            const RECT box{dip(btn.area.left,cover->dpi),dip(btn.area.top,cover->dpi),
+                dip(btn.area.right,cover->dpi),dip(btn.area.bottom,cover->dpi)};
+            if(PtInRect(&box,pt))return btn.command;
+        }
+        return 0;
+    };
+    const auto over=[&](bool on,int hovered){
+        if(cover->over==on&&cover->hoveredButton==hovered)return;
+        const bool buttonChanged=cover->hoveredButton!=hovered;
         cover->over=on;
-        if(cover->marked!=(on||self->widgetUi.stackCycled==cover->stackId))self->paintStackCover(*cover);
+        cover->hoveredButton=hovered;
+        const bool wantMark=cover->stack.count>1&&(on||self->widgetUi.stackCycled==cover->stackId);
+        if(buttonChanged||cover->marked!=wantMark)self->paintStackCover(*cover);
     };
     switch(msg){
-    case WM_NCDESTROY:cover->window=nullptr;cover->over=false;break; // Explorer takes the windows it owns with it.
+    case WM_NCDESTROY:cover->window=nullptr;cover->over=false;cover->hoveredButton=0;break; // Explorer takes the windows it owns with it.
     case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
     case WM_CLOSE:return 0;
+    case WM_SETCURSOR:
+        if(LOWORD(l)==HTCLIENT&&cover->hoveredButton){SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}
+        break;
     case WM_MOUSEMOVE:{
         TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,hwnd,0};
         TrackMouseEvent(&track);
-        over(true);
+        over(true,mediaButtonAt({GET_X_LPARAM(l),GET_Y_LPARAM(l)}));
         return 0;
     }
-    case WM_MOUSELEAVE:over(false);return 0;
-    case WM_MOUSEWHEEL:self->turnStackWheel(hwnd,GET_WHEEL_DELTA_WPARAM(w));return 0;
+    case WM_MOUSELEAVE:over(false,0);return 0;
+    case WM_MOUSEWHEEL:if(cover->stack.count>1)self->turnStackWheel(hwnd,GET_WHEEL_DELTA_WPARAM(w));return 0;
     case WM_LBUTTONDOWN:{
+        const POINT pt{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
         RECT client{};GetClientRect(hwnd,&client);
-        if(const auto dot=stackDotAt(client,cover->stack.count,cover->dpi,{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))
+        if(cover->stack.count>1)if(const auto dot=stackDotAt(client,cover->stack.count,cover->dpi,pt)){
             PostMessageW(hwnd,stackStepLater,0,*dot-cover->stack.index);
+            return 0;
+        }
+        if(const int cmd=mediaButtonAt(pt);cmd&&self->services)self->services->transport(cmd);
         return 0;
     }
     case WM_TIMER:
         if(w!=stackMarkTimer)break;
         KillTimer(hwnd,stackMarkTimer);
         if(self->widgetUi.stackCycled==cover->stackId)self->widgetUi.stackCycled.clear();
-        if(cover->marked!=cover->over)self->paintStackCover(*cover);
+        if(cover->marked!=(cover->stack.count>1&&cover->over))self->paintStackCover(*cover);
         return 0;
     case stackStepLater:{
         const auto id=cover->stackId;

@@ -150,10 +150,11 @@ inline constexpr int languageChoiceSetting=293;
 // take back.
 inline constexpr int ambientMediaSetting=294, themeExportSetting=295, themeImportSetting=296, themeUndoSetting=297;
 // On the widgets page, for each built-in widget in the order of BuiltInWidget: its corner (four), its opacity, its
-// size and its look (four each, in the order of WidgetSize and WidgetLook).
-inline constexpr int widgetLookFirst=300, widgetLookStride=16, widgetLookCount=3;
+// size (four) and its look (three shown: dark, light, accent; up to four reserved in WidgetLook).
+inline constexpr int widgetLookFirst=300, widgetLookStride=16, widgetLookCount=4;
 inline constexpr int widgetLookCorner=1, widgetLookFainter=5, widgetLookStronger=6,
     widgetLookSize=7, widgetLookStyle=11;
+static_assert(widgetLookStyle+4<=widgetLookStride);
 // On the performance page: fewer drawings of the widgets of plugins while Windows saves battery, and none while a
 // window hides them.
 inline constexpr int widgetSaverSetting=275, widgetPauseSetting=276;

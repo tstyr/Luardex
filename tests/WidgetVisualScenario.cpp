@@ -15,7 +15,7 @@ using S = dx::WidgetSize;
 using L = dx::WidgetLook;
 using W = dx::WeatherCondition;
 using I = dx::WidgetInk;
-constexpr std::array kinds{K::clock, K::weather, K::stats};
+constexpr std::array kinds{K::clock, K::weather, K::stats, K::media};
 constexpr std::array sizes{S::standard, S::compact, S::wide, S::large};
 constexpr std::array looks{L::card, L::light, L::accent, L::clear};
 constexpr std::array<UINT, 3> scales{96, 144, 192};
@@ -38,6 +38,46 @@ dx::WidgetContent content(K kind, S size, W weather = W::partlyCloudy, bool nigh
         std::deque<int> cpu;
         for (int i = 0; i < 90; ++i) cpu.push_back(20 + (i * 37 % 23) + (i > 60 ? 30 : 0));
         return dx::statsContent(size, 42, 68, cpu);
+    }
+    if (kind == K::media) {
+        auto art = std::make_shared<dx::WidgetImage>();
+        art->width = 160;
+        art->height = 160;
+        art->pixels.resize(160 * 160);
+        for (int y = 0; y < 160; ++y) for (int x = 0; x < 160; ++x) {
+            // Vivid colourful cover with crisp geometric tower/burst detail so blur contrast is clearly visible.
+            const double nx = (x - 80.0) / 80.0, ny = (y - 72.0) / 80.0;
+            const bool tower = std::abs(x - 80) < 18 && y >= 52 && y <= 134;
+            const bool spire = y >= 22 && y < 52 && std::abs(x - 80) * 30 < (y - 22) * 18;
+            DWORD r = static_cast<DWORD>(std::clamp(40 + x * 210 / 159, 0, 255));
+            DWORD g = static_cast<DWORD>(std::clamp(210 - std::abs(x - 75) * 2 + (159 - y) / 3, 25, 255));
+            DWORD b = static_cast<DWORD>(std::clamp(235 - y * 130 / 159 + (x < 80 ? 20 : 0), 30, 255));
+            if (tower) {
+                const int stripe = (x - 62) * 5 / 36;
+                constexpr COLORREF bands[] = {RGB(230, 56, 120), RGB(255, 165, 38), RGB(255, 232, 64), RGB(54, 210, 140), RGB(48, 154, 255)};
+                const COLORREF c = bands[std::clamp(stripe, 0, 4)];
+                r = GetRValue(c); g = GetGValue(c); b = GetBValue(c);
+            } else if (spire) {
+                r = 255; g = static_cast<DWORD>(90 + (y - 22) * 4); b = 70;
+            } else if (nx * nx + ny * ny < 0.08) {
+                r = 255; g = 250; b = 235;
+            }
+            art->pixels[static_cast<size_t>(y) * 160 + static_cast<size_t>(x)] = 0xFF000000u | r << 16 | g << 8 | b;
+        }
+        dx::MediaWidgetInput input;
+        input.active = true;
+        input.playing = true;
+        input.canPrevious = input.canToggle = input.canNext = true;
+        input.hasTimeline = true;
+        input.position = 83LL * 10000000LL;
+        input.length = 225LL * 10000000LL;
+        input.title = L"Midnight City";
+        input.artist = L"M83";
+        input.album = L"Hurry Up, We're Dreaming";
+        input.source = L"Spotify";
+        input.artId = 1;
+        input.art = art;
+        return dx::mediaContent(size, input);
     }
     dx::Forecast sky;
     sky.current = L"晴れ時々くもり 23°";
@@ -241,6 +281,180 @@ void checkClear() {
         require(shadowed * 10 > solid * 9, "a word has no shadow on a bright wallpaper");
     }
 }
+std::shared_ptr<dx::WidgetImage> pastelCoverArtwork() {
+    auto art = std::make_shared<dx::WidgetImage>();
+    art->width = 160;
+    art->height = 160;
+    art->pixels.resize(160 * 160);
+    for (int y = 0; y < 160; ++y) for (int x = 0; x < 160; ++x) {
+        // Pastel sky-blue top transitioning into luminous pink-lavender bottom with a glass-like orb in the middle.
+        const double v = static_cast<double>(y) / 159.0;
+        const double u = static_cast<double>(x) / 159.0;
+        double r = 165.0 + (215.0 - 165.0) * v + 12.0 * (u - 0.5);
+        double g = 205.0 + (140.0 - 205.0) * v - 10.0 * std::abs(u - 0.5);
+        double b = 252.0 + (210.0 - 252.0) * v;
+        const double dxOrb = u - 0.44, dyOrb = v - 0.42;
+        const double dist = std::sqrt(dxOrb * dxOrb + dyOrb * dyOrb);
+        if (dist < 0.19) {
+            const double rim = std::clamp(dist / 0.19, 0.0, 1.0);
+            const double spec = std::exp(-((u - 0.38) * (u - 0.38) + (v - 0.34) * (v - 0.34)) / 0.008);
+            r = r * (0.86 + 0.14 * rim) + 48.0 * spec - 14.0 * rim * rim;
+            g = g * (0.88 + 0.12 * rim) + 42.0 * spec - 8.0 * rim * rim;
+            b = b * (0.94 + 0.06 * rim) + 28.0 * spec;
+        }
+        const double leafX = u - 0.60, leafY = v - 0.40;
+        if (leafX * leafX * 2.8 + leafY * leafY < 0.006) {
+            r = 112.0 + 40.0 * v; g = 148.0 + 20.0 * (1.0 - v); b = 62.0;
+        }
+        const DWORD pr = static_cast<DWORD>(std::clamp(std::lround(r), 0L, 255L));
+        const DWORD pg = static_cast<DWORD>(std::clamp(std::lround(g), 0L, 255L));
+        const DWORD pb = static_cast<DWORD>(std::clamp(std::lround(b), 0L, 255L));
+        art->pixels[static_cast<size_t>(y) * 160 + static_cast<size_t>(x)] = 0xFF000000u | pr << 16 | pg << 8 | pb;
+    }
+    return art;
+}
+dx::MediaWidgetInput sampleMediaInput(const std::shared_ptr<const dx::WidgetImage>& art,
+    const wchar_t* title = L"Part of me", const wchar_t* artist = L"Unity", const wchar_t* source = L"Spotify",
+    bool playing = true, bool leftAlign = false, bool showAlbum = false, bool cover = true) {
+    dx::MediaWidgetInput input;
+    input.active = true;
+    input.playing = playing;
+    input.canPrevious = input.canToggle = input.canNext = true;
+    input.hasTimeline = true;
+    input.position = 83LL * 10000000LL;
+    input.length = 225LL * 10000000LL;
+    input.title = title;
+    input.artist = artist;
+    input.album = L"Hurry Up, We're Dreaming";
+    input.leftAlign = leftAlign;
+    input.showAlbum = showAlbum;
+    input.cover = cover;
+    input.source = source;
+    input.artId = 1;
+    input.art = art;
+    return input;
+}
+void checkCoverStyle() {
+    // Pastel sky-blue to pink-lavender cover: bottom must stay luminous and pink-tinted, not crushed to black.
+    const auto pastelArt = pastelCoverArtwork();
+    for (const auto size : sizes) for (const auto dpi : scales) {
+        at = L"cover pastel " + std::to_wstring(static_cast<int>(size)) + L"/" + std::to_wstring(dpi);
+        const SIZE box = dx::builtInWidgetSize(K::media, size, dpi);
+        const auto pic = dx::drawWidget({K::media, dpi, L::card, {}, size}, box,
+            dx::mediaContent(size, sampleMediaInput(pastelArt)));
+        require(pic && *pic, "pastel cover not drawn");
+        require(!(pic->pixels[0] >> 24) && pic->pixels[box.cy / 2 * box.cx + box.cx / 2] >> 24 == 255, "cover corner mask");
+        const int col = dx::dip(6, dpi), bottomY = box.cy - dx::dip(28, dpi);
+        const COLORREF bottomPx = colour(pic->pixels[bottomY * box.cx + col]);
+        const int avg = (static_cast<int>(GetRValue(bottomPx)) + static_cast<int>(GetGValue(bottomPx)) +
+            static_cast<int>(GetBValue(bottomPx))) / 3;
+        require(avg >= 90, "pastel cover bottom was crushed to black");
+        require(GetRValue(bottomPx) > GetGValue(bottomPx) && GetBValue(bottomPx) > GetGValue(bottomPx),
+            "pastel cover bottom lost pink-lavender hue");
+    }
+    // Pure white cover: top remains bright while soft drop shadow + adaptive shade darken the area behind text.
+    auto whiteArt = std::make_shared<dx::WidgetImage>();
+    whiteArt->width = 64;
+    whiteArt->height = 64;
+    whiteArt->pixels.assign(64 * 64, 0xFFFFFFFFu);
+    for (const auto size : {S::compact, S::large}) for (const auto dpi : scales) {
+        at = L"cover white " + std::to_wstring(static_cast<int>(size)) + L"/" + std::to_wstring(dpi);
+        const SIZE box = dx::builtInWidgetSize(K::media, size, dpi);
+        const auto pic = dx::drawWidget({K::media, dpi, L::card, {}, size}, box,
+            dx::mediaContent(size, sampleMediaInput(whiteArt, L"Midnight City", L"M83")));
+        require(pic && *pic, "white cover not drawn");
+        const int topY = dx::dip(20, dpi);
+        const COLORREF topPx = colour(pic->pixels[topY * box.cx + box.cx / 2]);
+        require(GetRValue(topPx) > 235 && GetGValue(topPx) > 235 && GetBValue(topPx) > 235, "top of cover was darkened");
+        // Verify soft shadow darkening exists around the lower text area compared to a pure white pixel.
+        const int textTop = size == S::large ? dx::dip(185, dpi) : dx::dip(60, dpi);
+        const int textBottom = size == S::large ? dx::dip(213, dpi) : dx::dip(82, dpi);
+        const int textLeft = size == S::large ? dx::dip(40, dpi) : dx::dip(14, dpi);
+        const int textRight = box.cx - textLeft;
+        int minLuma = 255;
+        for (int y = textTop; y < textBottom; ++y) for (int x = textLeft; x < textRight; ++x) {
+            const COLORREF px = colour(pic->pixels[y * box.cx + x]);
+            const int luma = (static_cast<int>(GetRValue(px)) + static_cast<int>(GetGValue(px)) + static_cast<int>(GetBValue(px))) / 3;
+            minLuma = std::min(minLuma, luma);
+        }
+        if (minLuma >= 220) {
+            std::fprintf(stderr, "white cover minLuma=%d (expected < 220)\n", minLuma);
+            require(false, "soft shadow did not darken behind text on white cover");
+        }
+    }
+    // High-frequency vertical stripes: sharp at the top, smoothly blurred near the bottom.
+    at = L"cover blur";
+    auto stripedArt = std::make_shared<dx::WidgetImage>();
+    stripedArt->width = 64;
+    stripedArt->height = 64;
+    stripedArt->pixels.resize(64 * 64);
+    for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x)
+        stripedArt->pixels[static_cast<size_t>(y) * 64 + static_cast<size_t>(x)] = (x / 4) % 2 ? 0xFFF43080u : 0xFF20D8F0u;
+    const SIZE largeBox = dx::builtInWidgetSize(K::media, S::large, 144);
+    const auto blurred = dx::drawWidget({K::media, 144, L::card, {}, S::large}, largeBox,
+        dx::mediaContent(S::large, sampleMediaInput(stripedArt, L"Midnight City", L"M83")));
+    require(blurred && *blurred, "striped cover not drawn");
+    const auto rowDelta = [&](int y) {
+        unsigned long long total = 0;
+        for (int x = dx::dip(24, 144); x < dx::dip(70, 144); ++x) {
+            const COLORREF a = colour(blurred->pixels[y * largeBox.cx + x]);
+            const COLORREF b = colour(blurred->pixels[y * largeBox.cx + x + 1]);
+            total += static_cast<unsigned long long>(std::abs(int(GetRValue(a)) - int(GetRValue(b))) +
+                std::abs(int(GetGValue(a)) - int(GetGValue(b))) + std::abs(int(GetBValue(a)) - int(GetBValue(b))));
+        }
+        return total;
+    };
+    require(rowDelta(dx::dip(40, 144)) > rowDelta(dx::dip(270, 144)) * 3, "bottom blur did not soften artwork");
+    // Verify transport glyph (pause and play) centroid sits precisely in the center of the primary pill button.
+    for (const auto size : {S::compact, S::large}) for (const auto dpi : scales) for (const bool playing : {true, false}) {
+        at = L"glyph center " + std::to_wstring(static_cast<int>(size)) + L"/" + std::to_wstring(dpi) +
+            (playing ? L"/pause" : L"/play");
+        const auto buttons = dx::mediaWidgetButtons(size, true, true);
+        const auto primary = std::ranges::find_if(buttons, [](const dx::MediaWidgetButton& b) { return b.primary; });
+        require(primary != buttons.end(), "primary media button missing");
+        const SIZE box = dx::builtInWidgetSize(K::media, size, dpi);
+        const dx::WidgetStyle style{K::media, dpi, L::card, {}, size};
+        const auto what = dx::mediaContent(size, sampleMediaInput(pastelArt, L"Part of me", L"Unity", L"Spotify", playing));
+        const auto pic = dx::drawWidget(style, box, what);
+        require(pic && *pic, "glyph center picture not drawn");
+        const COLORREF glyphInk = dx::widgetInks(style, what).of(I::onPill);
+        const int x0 = dx::dip(primary->area.left, dpi), y0 = dx::dip(primary->area.top, dpi);
+        const int x1 = dx::dip(primary->area.right, dpi), y1 = dx::dip(primary->area.bottom, dpi);
+        double sumX = 0.0, sumY = 0.0;
+        size_t hits = 0;
+        for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
+            if (colour(pic->pixels[y * box.cx + x]) == glyphInk) { sumX += x + 0.5; sumY += y + 0.5; ++hits; }
+        }
+        require(hits >= 10, "primary transport glyph missing");
+        const double cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5;
+        const double avgX = sumX / static_cast<double>(hits), avgY = sumY / static_cast<double>(hits);
+        if (std::abs(avgX - cx) > 1.0 || std::abs(avgY - cy) > 1.0) {
+            std::fprintf(stderr, "glyph offset dx=%.2f dy=%.2f (%ls)\n", avgX - cx, avgY - cy, at.c_str());
+            require(false, "transport glyph is not centered inside button");
+        }
+    }
+    // Verify left-aligned large and optional album display draw without issue.
+    at = L"cover large leftAlign album";
+    const SIZE largeOptBox = dx::builtInWidgetSize(K::media, S::large, 144);
+    for (const bool cover : {false, true}) {
+        const auto leftPic = dx::drawWidget({K::media, 144, L::card, {}, S::large}, largeOptBox,
+            dx::mediaContent(S::large, sampleMediaInput(pastelArt, L"Part of me", L"Unity", L"Spotify", true, true, true, cover)));
+        require(leftPic && *leftPic, "left-aligned large media with album not drawn");
+    }
+    // High-contrast scheme ignores photo cover and uses scheme colours only.
+    const auto hc = dx::drawWidget({K::media, 192, L::card, {}, S::large, 0, dark}, dx::builtInWidgetSize(K::media, S::large, 192),
+        dx::mediaContent(S::large, sampleMediaInput(stripedArt, L"Midnight City", L"M83")));
+    require(hc && *hc, "high contrast cover not drawn");
+    size_t own = 0;
+    const SIZE hcBox = dx::builtInWidgetSize(K::media, S::large, 192);
+    const size_t all = static_cast<size_t>(hcBox.cx) * static_cast<size_t>(hcBox.cy);
+    for (size_t i = 0; i < all; ++i) {
+        const COLORREF px = colour(hc->pixels[i]);
+        for (const COLORREF known : {dark.text, dark.base, dark.fill, dark.onFill}) if (px == known) { ++own; break; }
+    }
+    require(own > all * 9 / 10, "high contrast cover leaked photo colours");
+}
+
 void checkNothingLeft() {
     at = L"objects";
     const auto draw = [] {
@@ -249,6 +463,11 @@ void checkNothingLeft() {
                 content(kind, S::large));
             require(picture && *picture, "nothing was drawn");
         }
+        auto coverContent = content(K::media, S::large);
+        if (coverContent.media) coverContent.media->cover = true;
+        const auto cover = dx::drawWidget({K::media, 96, L::card, {}, S::large}, dx::builtInWidgetSize(K::media, S::large, 96),
+            coverContent);
+        require(cover && *cover, "cover was not drawn");
     };
     draw();
     const DWORD before = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
@@ -278,7 +497,7 @@ void write(const std::wstring& directory) {
         {L"clear-dark", L::clear, {}, false}, {L"clear-bright", L::clear, {}, true}, {L"contrast-black", L::card, dark, false},
         {L"contrast-white", L::card, white, true}};
     for (const auto& each : sheets) {
-        const SIZE box{px(1000), px(1010)};
+        const SIZE box{px(1340), px(1010)};
         const dx::ui::DibCanvas sheet(box.cx, box.cy);
         require(static_cast<bool>(sheet), "no memory for a sheet");
         dx::ui::shadedCard(sheet.dc, {-60, -60, box.cx + 60, box.cy + 60}, 1, each.bright ? RGB(250, 246, 236) : RGB(70, 40, 90),
@@ -297,6 +516,49 @@ void write(const std::wstring& directory) {
             }
         }
         require(save(sheet, box, directory + L"\\widgets-" + each.name + L".png"), "a sheet could not be written");
+    }
+    // Media full-bleed cover style: left column pastel sky-blue/pink reference style, right column vivid rainbow tower.
+    {
+        const SIZE box{px(1050), px(920)};
+        const dx::ui::DibCanvas sheet(box.cx, box.cy);
+        require(static_cast<bool>(sheet), "no memory for cover sheet");
+        dx::ui::shadedCard(sheet.dc, {-60, -60, box.cx / 3 + 20, box.cy + 60}, 1, RGB(240, 240, 242), RGB(224, 228, 234));
+        dx::ui::shadedCard(sheet.dc, {box.cx / 3 - 1, -60, box.cx * 2 / 3 + 20, box.cy + 60}, 1, RGB(50, 36, 72), RGB(18, 44, 68));
+        dx::ui::shadedCard(sheet.dc, {box.cx * 2 / 3 - 1, -60, box.cx + 60, box.cy + 60}, 1, RGB(230, 88, 12), RGB(192, 52, 8));
+        GdiFlush();
+        const auto pastelArt = pastelCoverArtwork();
+        // Synthetic white-background album art with a warm illustration shape, matching bright anime/vocaloid covers.
+        auto whiteIllust = std::make_shared<dx::WidgetImage>();
+        whiteIllust->width = 160;
+        whiteIllust->height = 160;
+        whiteIllust->pixels.assign(160 * 160, 0xFFFFFFFFu);
+        for (int y = 0; y < 160; ++y) for (int x = 0; x < 160; ++x) {
+            const double dx0 = (x - 84.0) / 42.0, dy0 = (y - 78.0) / 46.0;
+            if (dx0 * dx0 + dy0 * dy0 < 1.0) {
+                whiteIllust->pixels[static_cast<size_t>(y) * 160 + static_cast<size_t>(x)] =
+                    y > 90 && std::abs(x - 80) < 28 ? 0xFFF2DDD2u : 0xFFE8C884u;
+            }
+            if (dx0 * dx0 + dy0 * dy0 >= 0.90 && dx0 * dx0 + dy0 * dy0 < 1.04 && y < 74)
+                whiteIllust->pixels[static_cast<size_t>(y) * 160 + static_cast<size_t>(x)] = 0xFF9C989Au;
+        }
+        for (int col = 0; col < 3; ++col) {
+            int top = 18;
+            const int left = 18 + col * 350;
+            for (const auto size : {S::standard, S::compact, S::wide, S::large}) {
+                const SIZE has = dx::builtInWidgetSize(K::media, size, dpi);
+                const bool leftAlign = col == 0 && size == S::large;
+                auto shown = col == 0 ?
+                    dx::mediaContent(size, sampleMediaInput(pastelArt, L"Part of me", L"Unity", L"Spotify", true, leftAlign, false, true)) :
+                    col == 1 ? content(K::media, size) :
+                    dx::mediaContent(size, sampleMediaInput(whiteIllust, L"散歩の邪魔 / いよわ feat. 春...", L"いよわ / iyowa", L"", true, false, false, true));
+                if (shown.media) shown.media->cover = true;
+                const auto picture = dx::drawWidget({K::media, dpi, L::card, {}, size}, has, shown);
+                require(picture && *picture, "cover sheet widget not drawn");
+                put(sheet, box, *picture, has, px(left), px(top));
+                top += MulDiv(has.cy, 96, dpi) + 18;
+            }
+        }
+        require(save(sheet, box, directory + L"\\widgets-cover.png"), "cover sheet could not be written");
     }
     // Every sky, by day and by night.
     for (const auto look : {L::card, L::light, L::accent}) {
@@ -327,6 +589,7 @@ int wmain(int count, wchar_t** arguments) {
     checkContrastScheme();
     checkMarks();
     checkClear();
+    checkCoverStyle();
     checkNothingLeft();
     std::puts("widget pictures passed");
 }

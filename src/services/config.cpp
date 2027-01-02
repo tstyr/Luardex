@@ -140,6 +140,14 @@ std::vector<WidgetPlacement> readWidgets(const JsonObject& json, bool& whole) {
         placed.monitor = shortText(entry, L"monitor", 512);
         placed.x = numberOr(entry, L"x", 0, -32000, 32000);
         placed.y = numberOr(entry, L"y", 0, -32000, 32000);
+        placed.mediaLeftAlign = flag(L"mediaLeftAlign", false);
+        placed.mediaShowAlbum = flag(L"mediaShowAlbum", false);
+        placed.mediaCover = flag(L"mediaCover", false);
+        // Migrate legacy media style="cover" into the independent mediaCover design flag.
+        if (placed.kind == BuiltInWidget::media && placed.style == L"cover") {
+            placed.mediaCover = true;
+            placed.style = widgetStyleNames[0];
+        }
         readStack(entry, placed);
         result.push_back(std::move(placed));
     }
@@ -158,6 +166,9 @@ JsonArray widgetList(const std::vector<WidgetPlacement>& input) {
         flag(L"shown", placed.shown); text(L"style", placed.style); text(L"size", placed.size); number(L"opacity", placed.opacity);
         flag(L"automatic", placed.automatic); number(L"corner", placed.corner);
         text(L"monitor", placed.monitor); number(L"x", placed.x); number(L"y", placed.y);
+        if (placed.mediaLeftAlign) flag(L"mediaLeftAlign", true);
+        if (placed.mediaShowAlbum) flag(L"mediaShowAlbum", true);
+        if (placed.mediaCover) flag(L"mediaCover", true);
         writeStack(entry, placed);
         result.Append(entry);
     }

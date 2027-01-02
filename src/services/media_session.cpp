@@ -90,7 +90,7 @@ fire_and_forget readMediaDetails(std::shared_ptr<S> state, GlobalSystemMediaTran
     NowPlaying result;
     try {
         if (const auto properties = co_await session.TryGetMediaPropertiesAsync()) {
-            result.title = properties.Title(); result.artist = properties.Artist();
+            result.title = properties.Title(); result.artist = properties.Artist(); result.album = properties.AlbumTitle();
             auto thumbnail = properties.Thumbnail();
             if (thumbnail) {
                 try {
@@ -110,6 +110,7 @@ fire_and_forget readMediaDetails(std::shared_ptr<S> state, GlobalSystemMediaTran
         auto& media = state->values.media;
         media.title = std::move(result.title);
         media.artist = std::move(result.artist);
+        media.album = std::move(result.album);
         media.artwork = std::move(result.artwork);
         state->changed(1);
     }

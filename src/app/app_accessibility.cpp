@@ -23,7 +23,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
         // The rows of the built-in widgets are alike, so each control says which widget it is for.
         std::wstring name;
         if(const int look=id-setting-widgetLookFirst;!inStore&&page==5&&look>=0&&look<widgetLookCount*widgetLookStride){
-            constexpr const wchar_t* widgetNames[widgetLookCount]{L"日付・時計",L"天気",L"システム情報"};
+            constexpr const wchar_t* widgetNames[widgetLookCount]{L"日付・時計",L"天気",L"システム情報",L"メディア"};
             const int what=look%widgetLookStride;
             name=uiText(widgetNames[look/widgetLookStride])+L"、";
             if(what==widgetLookFainter||what==widgetLookStronger)

@@ -2,10 +2,16 @@
 #include "desktop/widget_stack.h"
 #include "services/weather.h"
 #include <deque>
+#include <memory>
 #include <optional>
 
 // What a built-in widget says, for the size it has: only what is shown there, so that it is not drawn again for the rest.
 namespace dx {
+// A decoded 32-bit ARGB image kept beside the widget content so redraws never decode the cover again.
+struct WidgetImage {
+    int width{},height{};
+    std::vector<DWORD> pixels;
+};
 using WidgetLines=std::vector<std::wstring>;
 struct WidgetContent {
     // The standard size: the clock has the time, the date and the seven days of the week, the others one text.
@@ -26,10 +32,26 @@ struct WidgetContent {
         std::optional<int> low,high;
         bool operator==(const Range&) const=default;
     };
+    struct Media {
+        bool active{},playing{},hasTimeline{};
+        bool canPrevious{},canToggle{},canNext{};
+        bool leftAlign{},cover{};
+        double progress{};
+        std::wstring elapsed,duration,album,source;
+        unsigned long long artId{};
+        std::shared_ptr<const WidgetImage> art;
+        bool operator==(const Media& other) const {
+            return active==other.active&&playing==other.playing&&hasTimeline==other.hasTimeline&&
+                canPrevious==other.canPrevious&&canToggle==other.canToggle&&canNext==other.canNext&&
+                leftAlign==other.leftAlign&&cover==other.cover&&progress==other.progress&&elapsed==other.elapsed&&
+                duration==other.duration&&album==other.album&&source==other.source&&artId==other.artId;
+        }
+    };
     Sign sky;
     std::vector<Sign> hourSigns,daySigns;
     std::array<std::wstring,3> brief;                   // The standard weather in parts: temperature, condition, place.
     std::vector<Range> ranges;                          // Of the days, which are drawn within the lowest and the highest of all.
+    std::optional<Media> media;
     bool operator==(const WidgetContent&) const=default;
 };
 
@@ -133,6 +155,58 @@ inline WidgetContent statsContent(WidgetSize size,int cpu,int ram,const std::deq
     if(size==WidgetSize::compact)return result;
     const auto shown=size==WidgetSize::wide?std::min(widgetWideHistory,history.size()):history.size();
     result.history.assign(history.end()-static_cast<std::ptrdiff_t>(shown),history.end());
+    return result;
+}
+
+inline std::wstring mediaWidgetTime(long long seconds) {
+    seconds=std::max(0LL,seconds);
+    const auto two=[](long long value){return (value<10?L"0":L"")+std::to_wstring(value);};
+    if(seconds>=3600)return std::to_wstring(seconds/3600)+L':'+two(seconds/60%60)+L':'+two(seconds%60);
+    return std::to_wstring(seconds/60)+L':'+two(seconds%60);
+}
+struct MediaWidgetInput {
+    bool active{},playing{},hasTimeline{};
+    bool canPrevious{},canToggle{},canNext{};
+    bool leftAlign{},showAlbum{},cover{};
+    long long position{},length{}; // 100ns ticks, as NowPlaying.
+    std::wstring title,artist,album,source;
+    unsigned long long artId{};
+    std::shared_ptr<const WidgetImage> art;
+};
+inline WidgetContent mediaContent(WidgetSize size,const MediaWidgetInput& input) {
+    WidgetContent result;
+    WidgetContent::Media info;
+    info.active=input.active;
+    info.leftAlign=input.leftAlign;
+    info.cover=input.cover;
+    if(!input.active){
+        result.lines={L"再生中のメディアなし",L"音楽や動画を再生すると表示します"};
+        result.media=std::move(info);
+        return result;
+    }
+    info.playing=input.playing;
+    info.canPrevious=input.canPrevious;
+    info.canToggle=input.canToggle;
+    info.canNext=input.canNext;
+    info.album=input.showAlbum?input.album:std::wstring{};
+    info.source=input.source;
+    if(input.hasTimeline&&input.length>0){
+        const long long totalSec=std::max(1LL,input.length/10000000LL);
+        const long long posSec=std::clamp(input.position/10000000LL,0LL,totalSec);
+        info.hasTimeline=true;
+        info.progress=static_cast<double>(posSec)/static_cast<double>(totalSec);
+        if(size!=WidgetSize::compact){
+            info.elapsed=mediaWidgetTime(posSec);
+            info.duration=mediaWidgetTime(totalSec);
+        }
+    }
+    if(input.art&&input.art->width>0&&input.art->height>0&&
+        input.art->pixels.size()==static_cast<size_t>(input.art->width)*static_cast<size_t>(input.art->height)){
+        info.artId=input.artId;
+        info.art=input.art;
+    }
+    result.lines={input.title.empty()?L"（タイトルなし）":input.title,input.artist};
+    result.media=std::move(info);
     return result;
 }
 }

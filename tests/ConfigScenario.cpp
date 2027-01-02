@@ -53,13 +53,16 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
         return c;
     };
     dx::Config fresh;
-    require(fresh.widgets.size() == 3 && fresh.widget(Kind::weather).id == L"weather-1" &&
-        looks(fresh, Kind::clock, false, false, 1, 94) && looks(fresh, Kind::stats, false, false, 1, 94), "the first widgets");
+    require(fresh.widgets.size() == 4 && fresh.widget(Kind::weather).id == L"weather-1" &&
+        fresh.widget(Kind::media).id == L"media-1" &&
+        looks(fresh, Kind::clock, false, false, 1, 94) && looks(fresh, Kind::stats, false, false, 1, 94) &&
+        looks(fresh, Kind::media, false, false, 1, 94), "the first widgets");
 
     // One place, background and opacity served all before; each starts from it.
     auto c = read(R"({"clockWidget":true,"widgetTransparent":true,"widgetCorner":2,"widgetOpacity":60})");
-    require(c.widgets.size() == 3 && looks(c, Kind::clock, true, true, 2, 60) && looks(c, Kind::weather, false, true, 2, 60) &&
-        looks(c, Kind::stats, false, true, 2, 60) && c.widgetOpacity == 60, "the look all widgets shared was lost");
+    require(c.widgets.size() == 4 && looks(c, Kind::clock, true, true, 2, 60) && looks(c, Kind::weather, false, true, 2, 60) &&
+        looks(c, Kind::stats, false, true, 2, 60) && looks(c, Kind::media, false, true, 2, 60) &&
+        c.widgetOpacity == 60, "the look all widgets shared was lost");
     // Then each had keys of its own.
     c = read(R"({"weatherWidget":true,"widgetCorner":3,"weatherWidgetCorner":9,"weatherWidgetOpacity":1,"statsWidgetCorner":"0"})");
     require(looks(c, Kind::clock, false, false, 3, 94) && looks(c, Kind::weather, true, false, 3, 35) &&
@@ -79,6 +82,8 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
     c.widget(Kind::weather).stand(0);
     c.widget(Kind::weather).clear(true);
     c.widget(Kind::stats).dress(dx::WidgetLook::accent);
+    c.widget(Kind::media).dress(dx::WidgetLook::light);
+    c.widget(Kind::media).mediaCover = true;
     dx::WidgetPlacement second;
     second.id = dx::newWidgetId(c.widgets, Kind::clock);
     second.kind = Kind::clock;
@@ -88,6 +93,7 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
     require(second.id == L"clock-2" && again(c).widgets == c.widgets && !c.widget(Kind::clock).transparent() &&
         c.widget(Kind::clock).sized() == dx::WidgetSize::standard && c.widget(Kind::stats).sized() == dx::WidgetSize::large &&
         c.widget(Kind::stats).look() == dx::WidgetLook::accent && c.widget(Kind::clock).look() == dx::WidgetLook::card &&
+        c.widget(Kind::media).look() == dx::WidgetLook::light && c.widget(Kind::media).mediaCover &&
         c.widget(Kind::weather).size == L"standard",
         "the widgets changed when they were saved");
     // Widgets on top of each other, of both kinds. The others say nothing about it, as before.
@@ -97,8 +103,22 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
         return std::string{std::istreambuf_iterator<char>(file), {}};
     };
     stacked.pluginWidgets.push_back({L"p", L"w", L"", 1, 2, 240, 120, true, {}});
-    require(again(stacked).pluginWidgets == stacked.pluginWidgets && text().find("stack") == std::string::npos,
-        "a widget on its own tells of a stack");
+    require(again(stacked).pluginWidgets == stacked.pluginWidgets && text().find("stack") == std::string::npos &&
+        text().find("mediaLeftAlign") == std::string::npos && text().find("mediaShowAlbum") == std::string::npos,
+        "a widget on its own tells of a stack or default media flags");
+    dx::Config mediaOpts = c;
+    mediaOpts.widget(Kind::media).mediaLeftAlign = true;
+    mediaOpts.widget(Kind::media).mediaShowAlbum = true;
+    auto mediaRead = again(mediaOpts);
+    require(mediaRead.widget(Kind::media).mediaLeftAlign && mediaRead.widget(Kind::media).mediaShowAlbum &&
+        mediaRead.widget(Kind::media).mediaCover &&
+        text().find("mediaLeftAlign") != std::string::npos && text().find("mediaShowAlbum") != std::string::npos &&
+        text().find("mediaCover") != std::string::npos,
+        "media display flags changed when saved");
+    // Legacy media style="cover" migrates cleanly into independent mediaCover=true.
+    auto migrated = read(R"({"widgets":[{"kind":"media","style":"cover","shown":true}]})");
+    require(migrated.widget(Kind::media).mediaCover && migrated.widget(Kind::media).look() == dx::WidgetLook::card,
+        "legacy media cover style did not migrate");
     auto& front = stacked.widget(Kind::stats);
     front.stackId = stacked.widget(Kind::weather).stackId = stacked.pluginWidgets[0].stackId = L"stack-1";
     front.stackOrder = 1;
@@ -120,14 +140,14 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
     // Taking one off, and the switch that is for all of a kind.
     auto taken = c.widgets;
     dx::takeOffWidget(taken, L"clock-1");
-    require(taken.size() == 3 && dx::firstWidget(taken, Kind::clock).id == L"clock-2", "one of two was not removed");
+    require(taken.size() == 4 && dx::firstWidget(taken, Kind::clock).id == L"clock-2", "one of two was not removed");
     dx::takeOffWidget(taken, L"clock-2");
     dx::takeOffWidget(taken, L"clock-9");
-    require(taken.size() == 3 && !dx::firstWidget(taken, Kind::clock).shown && dx::firstWidget(taken, Kind::clock).opacity == 50,
+    require(taken.size() == 4 && !dx::firstWidget(taken, Kind::clock).shown && dx::firstWidget(taken, Kind::clock).opacity == 50,
         "the last of a kind did not keep how it looked");
     dx::Config both = c;
     dx::showWidgets(both.widgets, Kind::clock, false);
-    require(!both.shows(Kind::clock) && both.widgets.size() == 4, "a clock stayed on");
+    require(!both.shows(Kind::clock) && both.widgets.size() == 5, "a clock stayed on");
     dx::showWidgets(both.widgets, Kind::clock, true);
     require(both.widgets.front().shown && both.widgets.back().shown && !both.shows(Kind::stats), "not every clock came back");
     // A version without the list reads its keys and saves no list: the first of each kind comes back, in its corner.
@@ -138,22 +158,22 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
     require(list != std::string::npos, "no list was saved");
     saved.replace(list, 10, "\"another\":");
     c = read(saved);
-    require(c.widgets.size() == 3 && looks(c, Kind::clock, true, false, 3, 94) && looks(c, Kind::weather, true, true, 0, 35),
+    require(c.widgets.size() == 4 && looks(c, Kind::clock, true, false, 3, 94) && looks(c, Kind::weather, true, true, 0, 35),
         "going back to an earlier version and forth lost the widgets");
 
     // What is wrong in the list costs only that; a kind that is missing comes from the keys.
-    c = read(R"({"statsWidget":true,"widgets":[{"id":"a","kind":"clock","shown":true,"opacity":900,"corner":"x"},7,
+    c = read(R"({"statsWidget":true,"mediaWidget":true,"widgets":[{"id":"a","kind":"clock","shown":true,"opacity":900,"corner":"x"},7,
         {"id":"a","kind":"clock"},{"id":"b","kind":"moon","shown":true},{"kind":"weather","automatic":false,"x":99999}]})");
-    require(c.ignored == std::vector<std::wstring>{L"widgets"} && c.widgets.size() == 4 && c.widgets[0].id == L"a" &&
+    require(c.ignored == std::vector<std::wstring>{L"widgets"} && c.widgets.size() == 5 && c.widgets[0].id == L"a" &&
         looks(c, Kind::clock, true, false, 1, 100) && c.widgets[1].id == L"clock-1" && !c.widgets[1].shown &&
         c.widgets[2].id == L"weather-1" && !c.widgets[2].automatic && c.widgets[2].x == 32000 &&
-        looks(c, Kind::stats, true, false, 1, 94), "a list with mistakes");
+        looks(c, Kind::stats, true, false, 1, 94) && looks(c, Kind::media, true, false, 1, 94), "a list with mistakes");
     c = read(R"({"clockWidget":true,"widgets":"none"})");
     require(c.ignored == std::vector<std::wstring>{L"widgets"} && looks(c, Kind::clock, true, false, 1, 94), "a list of another type");
     std::string many = R"({"widgets":[)";
     for (int i = 0; i < 20; ++i) many += (i ? "," : "") + std::string(R"({"kind":"clock"})");
     c = read(many + "]}");
-    require(c.widgets.size() == dx::builtInPlacementLimit + 2, "the number of widgets has no limit");
+    require(c.widgets.size() == dx::builtInPlacementLimit + 3, "the number of widgets has no limit");
 }
 
 void checkConfig(const dx::fs::path& directory) {
