@@ -1726,7 +1726,7 @@ private:
     void policy();
     void serviceChanged(WPARAM value);
     void updateWidgets();
-    WidgetContent builtInContent(BuiltInWidget kind,WidgetSize size) const;
+    WidgetContent builtInContent(BuiltInWidget kind,WidgetSize size,bool mediaLeftAlign=false,bool mediaShowAlbum=false,bool mediaCover=false) const;
     COLORREF widgetAccent() const;
     WidgetStyle builtInStyle(BuiltInWidget kind,WidgetSize size,WidgetLook look,UINT pixels) const;
     std::optional<WidgetContrast> widgetContrast() const; // While such a scheme of Windows is on.

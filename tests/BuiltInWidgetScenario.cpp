@@ -34,6 +34,7 @@ namespace {
 constexpr auto clockAt = static_cast<size_t>(dx::BuiltInWidget::clock);
 constexpr auto weatherAt = static_cast<size_t>(dx::BuiltInWidget::weather);
 constexpr auto statsAt = static_cast<size_t>(dx::BuiltInWidget::stats);
+constexpr auto mediaAt = static_cast<size_t>(dx::BuiltInWidget::media);
 constexpr RECT display{-20000, -20000, -18080, -18920}; // 1920 x 1080, away from every screen.
 
 bool inside(const RECT& outer, const RECT& box) {
@@ -60,7 +61,7 @@ void checkLeaving() {
 }
 void checkSizes() {
     using S = dx::WidgetSize;
-    for (const auto kind : {K::clock, K::weather, K::stats}) {
+    for (const auto kind : {K::clock, K::weather, K::stats, K::media}) {
         for (const auto size : {S::standard, S::compact, S::wide, S::large}) {
             const SIZE has = dx::builtInWidgetSize(kind, size, 96);
             require(dx::nearestWidgetSize(kind, has) == size, "a size is not the nearest to itself");
@@ -106,6 +107,31 @@ std::deque<int> sampleHistory() {
     for (int i = 0; i < 90; ++i) result.push_back((i * 37) % 101);
     return result;
 }
+std::shared_ptr<const dx::WidgetImage> sampleArtwork() {
+    auto art = std::make_shared<dx::WidgetImage>();
+    art->width = 64;
+    art->height = 64;
+    art->pixels.resize(64 * 64);
+    for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x)
+        art->pixels[static_cast<size_t>(y) * 64 + static_cast<size_t>(x)] =
+            0xFF000000u | static_cast<DWORD>(60 + x * 2) << 16 | static_cast<DWORD>(90 + y * 2) << 8 | 210u;
+    return art;
+}
+dx::MediaWidgetInput sampleMedia(bool playing = true, bool timeline = true) {
+    dx::MediaWidgetInput input;
+    input.active = true;
+    input.playing = playing;
+    input.canPrevious = input.canToggle = input.canNext = true;
+    input.hasTimeline = timeline;
+    input.position = 83LL * 10000000LL;
+    input.length = 225LL * 10000000LL;
+    input.title = L"Midnight City";
+    input.artist = L"M83";
+    input.source = L"Spotify";
+    input.artId = 1;
+    input.art = sampleArtwork();
+    return input;
+}
 void checkContents() {
     using S = dx::WidgetSize;
     const auto month = [](WORD year, WORD number, WORD day, WORD name) {
@@ -141,6 +167,30 @@ void checkContents() {
     const auto wide = dx::statsContent(S::wide, -1, 43, history).history;
     require(wide.size() == dx::widgetWideHistory && wide.back() == history.back() &&
         dx::statsContent(S::large, 12, 43, history).history.size() == 90 && dx::statsContent(S::large, -1, -1, {}).history.empty(), "the history");
+
+    const auto idle = dx::mediaContent(S::standard, {});
+    require(idle.media && !idle.media->active && !idle.media->playing && !idle.media->hasTimeline, "idle media");
+    const auto active = dx::mediaContent(S::wide, sampleMedia());
+    require(active.media && active.media->active && active.media->playing && active.media->hasTimeline &&
+        active.media->elapsed == L"1:23" && active.media->duration == L"3:45" && active.media->source == L"Spotify" &&
+        active.lines[0] == L"Midnight City" && active.lines[1] == L"M83" && active.media->art, "active media");
+    const auto compactMedia = dx::mediaContent(S::compact, sampleMedia());
+    require(compactMedia.media && compactMedia.media->hasTimeline && compactMedia.media->elapsed.empty(), "compact media omits time labels");
+    auto albumInput = sampleMedia();
+    albumInput.album = L"Hurry Up, We're Dreaming";
+    const auto hiddenAlbum = dx::mediaContent(S::large, albumInput);
+    require(hiddenAlbum.media && hiddenAlbum.media->album.empty() && !hiddenAlbum.media->leftAlign,
+        "album hidden and centered by default");
+    albumInput.showAlbum = true;
+    albumInput.leftAlign = true;
+    const auto shownAlbum = dx::mediaContent(S::large, albumInput);
+    require(shownAlbum.media && shownAlbum.media->album == L"Hurry Up, We're Dreaming" && shownAlbum.media->leftAlign,
+        "album shown and left-align kept");
+    require(dx::mediaWidgetButtons(S::compact, true).size() == 1 && dx::mediaWidgetButtons(S::standard, true).size() == 3 &&
+        dx::mediaWidgetButtons(S::wide, true).size() == 3 && dx::mediaWidgetButtons(S::large, true).size() == 3 &&
+        dx::mediaWidgetButtons(S::compact, true, true).size() == 3 &&
+        dx::mediaWidgetButtons(S::wide, true, true).size() == 3 &&
+        dx::mediaWidgetButtons(S::wide, false).empty(), "media transport buttons");
 }
 void checkStack() {
     for (const UINT dpi : {96u, 120u, 144u, 192u}) {
@@ -175,12 +225,15 @@ void checkStack() {
 HWND windowOf(const wchar_t* name) { return FindWindowExW(desktop, nullptr, L"DesktopExtension.Widget", name); }
 using Pictures = std::array<unsigned, dx::builtInWidgetCount>;
 Pictures drawn(const dx::WidgetHost& host) {
-    return {host.pictures(L"clock-1"), host.pictures(L"weather-1"), host.pictures(L"stats-1")};
+    return {host.pictures(L"clock-1"), host.pictures(L"weather-1"), host.pictures(L"stats-1"), host.pictures(L"media-1")};
 }
 
 const dx::WidgetLines clockLines{L"19:12", L"2026年12月29日", L"27", L"28", L"29", L"30", L"31", L"—", L"—"};
 dx::WidgetLines linesOf(size_t kind) {
-    return kind == clockAt ? clockLines : dx::WidgetLines{kind == weatherAt ? L"晴れ 21°" : L"CPU 12%   RAM 43%"};
+    return kind == clockAt ? clockLines :
+        kind == weatherAt ? dx::WidgetLines{L"晴れ 21°"} :
+        kind == statsAt ? dx::WidgetLines{L"CPU 12%   RAM 43%"} :
+        dx::WidgetLines{L"Midnight City", L"M83"};
 }
 // The finished picture: whole, with soft edges, and clear where the desktop has to show.
 void checkPictures() {
@@ -231,9 +284,10 @@ void checkSizedPictures() {
     const auto history = sampleHistory();
     const SYSTEMTIME now{2026, 8, 1, 31, 23, 58, 0, 0}; // A month that takes six rows.
     for (const UINT dpi : {96u, 120u, 144u, 192u}) for (const auto size : {S::compact, S::wide, S::large})
-        for (const auto kind : {K::clock, K::weather, K::stats}) {
+        for (const auto kind : {K::clock, K::weather, K::stats, K::media}) {
             const auto content = kind == K::clock ? dx::clockContent(size, now) : kind == K::weather ?
-                dx::weatherContent(size, sampleForecast()) : dx::statsContent(size, 100, 43, history);
+                dx::weatherContent(size, sampleForecast()) : kind == K::stats ? dx::statsContent(size, 100, 43, history) :
+                dx::mediaContent(size, sampleMedia());
             const SIZE box = dx::builtInWidgetSize(kind, size, dpi);
             const auto card = dx::drawWidget({kind, dpi, {}, {}, size}, box, content), blank = dx::drawWidget({kind, dpi, {}, {}, size}, box, {});
             const auto clear = dx::drawWidget({kind, dpi, dx::WidgetLook::clear, {}, size}, box, content);
@@ -271,6 +325,13 @@ void checkLooks() {
     middle(L::clear, 0);
     for (const COLORREF accent : {RGB(255, 235, 60), RGB(22, 106, 82), RGB(0, 0, 0), RGB(255, 255, 255), RGB(220, 40, 60)})
         require(dx::ui::contrast(middle(L::accent, accent), RGB(255, 255, 255)) >= 5.4, "white cannot be read on the accent");
+    auto coverInput = sampleMedia();
+    coverInput.cover = true;
+    const auto coverMedia = dx::mediaContent(dx::WidgetSize::large, coverInput);
+    const SIZE coverBox = dx::builtInWidgetSize(K::media, dx::WidgetSize::large, 96);
+    const auto coverPic = dx::drawWidget({K::media, 96, L::card, {}, dx::WidgetSize::large}, coverBox, coverMedia);
+    require(coverPic && *coverPic && coverPic->pixels[coverBox.cy / 2 * coverBox.cx + coverBox.cx / 2] >> 24 == 255 &&
+        !(coverPic->pixels[0] >> 24), "the cover look of media");
 }
 
 void checkWindows() {
@@ -308,7 +369,7 @@ void checkWindows() {
     auto areas = host.areas();
     require(areas.size() == 3 && apart(areas[0], areas[1]) && apart(areas[1], areas[2]) && apart(areas[0], areas[2]),
         "widgets overlap");
-    require(drawn(host) == Pictures{1, 1, 1}, "each widget is drawn once before it appears");
+    require(drawn(host) == Pictures{1, 1, 1, 0}, "each widget is drawn once before it appears");
     for (const HWND window : {clock, weather, stats})
         require(IsWindowVisible(window) && !GetUpdateRect(window, nullptr, FALSE), "a widget waits to be painted");
 
@@ -388,6 +449,18 @@ void checkWindows() {
     require(host.needsTick() && show() && host.areas().size() == 1, "a lost window did not come back");
     host.clear();
     require(host.areas().empty() && !host.needsTick(), "clear");
+
+    // Media widget ticks only while playing with a timeline.
+    const auto showMedia = [&](const dx::MediaWidgetInput& input) {
+        dx::WidgetItem item{L"media-1", K::media};
+        item.content = dx::mediaContent(dx::WidgetSize::standard, input);
+        return host.update(display, 96, {item});
+    };
+    require(showMedia(sampleMedia(true, true)) && windowOf(L"メディアウィジェット") && host.needsTick(), "playing media needs tick");
+    require(showMedia(sampleMedia(false, true)) && !host.needsTick(), "paused media does not tick");
+    require(showMedia(sampleMedia(true, false)) && !host.needsTick(), "untimed media does not tick");
+    require(showMedia({}) && !host.needsTick(), "idle media does not tick");
+    host.clear();
 
     // Two in a stack: only the one in front is given. The other one comes in its place, and the first has no window then.
     const RECT place{display.left + 300, display.top + 200, display.left + 300 + dx::builtInWidgetWidth, display.top + 400};

@@ -8,7 +8,8 @@ const wchar_t* windowName(BuiltInWidget kind) {
     switch(kind){
     case BuiltInWidget::clock:return L"時計ウィジェット";
     case BuiltInWidget::weather:return L"天気ウィジェット";
-    default:return L"システム情報ウィジェット";
+    case BuiltInWidget::stats:return L"システム情報ウィジェット";
+    default:return L"メディアウィジェット";
     }
 }
 }
@@ -96,6 +97,7 @@ bool WidgetHost::needsTick() const {
         // destroys a child window or the desktop was unavailable at startup.
         if(!each.window->visible()){if(each.window->due())return true;continue;}
         if(each.kind==BuiltInWidget::stats)return true;
+        if(each.kind==BuiltInWidget::media&&each.window->ticking())return true;
         clock=clock||each.kind==BuiltInWidget::clock;
     }
     if(!clock)return false;

@@ -50,16 +50,21 @@ struct StackMember {
 };
 using StackMembers=std::vector<StackMember>;
 using WidgetKey=std::pair<std::wstring,std::wstring>; // The plugin, if any, and the widget.
-// The built-in widgets let the pointer through to the desktop. One in front of a stack has a clear window over it, for
-// the wheel, the marks and the clicks on them.
+// The built-in widgets let the pointer through to the desktop. One in front of a stack, or a media widget with
+// active transport buttons, has a clear window over it for the wheel, the marks, and clicks on its controls.
 struct StackCover {
     std::wstring stackId;
+    std::wstring widgetId;
     HWND window{};
     RECT box{};
     UINT dpi{};
     WidgetStackInfo stack;
     bool over{};
     bool marked{};                         // As it was drawn.
+    bool media{},mediaActive{};
+    WidgetSize mediaSize{};
+    bool mediaCover{};
+    int hoveredButton{};
     ULONGLONG retry{};
 };
 // The places being tried out. The settings keep the old ones until they are confirmed.
@@ -71,6 +76,9 @@ struct WidgetDraft : PluginWidgetPlacement {
     int opacity{94};
     bool kept{};                       // It is in the settings, and not only tried out.
     bool shownThere{};                 // And whether it was shown there.
+    bool mediaLeftAlign{};
+    bool mediaShowAlbum{};
+    bool mediaCover{};
     WidgetLook look() const { return widgetStyleNamed(style); }
     WidgetSize sized() const { return widgetSizeNamed(size); }
     bool operator==(const WidgetDraft&) const=default;

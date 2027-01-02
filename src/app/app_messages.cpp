@@ -62,7 +62,8 @@ void App::serviceChanged(WPARAM reason) {
     auto next=services->snapshot();
     const bool playbackChanged=next.media.playing!=snapshot.media.playing;
     const bool titleChanged=next.media.title!=snapshot.media.title;
-    const bool mediaDetailsChanged=titleChanged||next.media.artist!=snapshot.media.artist||next.media.app!=snapshot.media.app;
+    const bool mediaDetailsChanged=titleChanged||next.media.artist!=snapshot.media.artist||
+        next.media.album!=snapshot.media.album||next.media.app!=snapshot.media.app;
     const bool timelineChanged=next.media.length!=snapshot.media.length||next.media.start!=snapshot.media.start;
     const bool cancelSeek=panel==Panel::media&&slider&&GetCapture()==slider&&
         (timelineChanged||next.media.item!=snapshot.media.item||!next.media.canSeek());
@@ -93,6 +94,9 @@ void App::serviceChanged(WPARAM reason) {
     if(artChanged||playbackChanged)updateAmbientAccent();
     if(artChanged||playbackChanged||titleChanged)InvalidateRect(barItems[2].button,nullptr,FALSE);
     if(playbackChanged||titleChanged)updateSpectrumActivity();
+    if(!snapshot.media.app.empty())mediaAppName(snapshot.media.app);
+    if(cfg.shows(BuiltInWidget::media)&&(playbackChanged||mediaDetailsChanged||timelineChanged||artChanged||
+        reason==1))updateWidgets();
     // A notice that arrives while the previous one is still shown replaces it, and counts it when it is of the same app.
     const auto idleOrFresh=[](Panel value){return value==Panel::closed||value==Panel::fresh;};
     // Those that come behind a panel or a game are counted by the bell and not shown afterwards.

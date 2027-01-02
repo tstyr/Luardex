@@ -38,6 +38,7 @@ public:
     bool due() const {return ticks()>=retry_;}
     std::optional<RECT> area() const; // On screen, while it is shown.
     UINT dpi() const {return style_.dpi;}
+    bool ticking() const {return content_.media&&content_.media->playing&&content_.media->hasTimeline;}
     unsigned pictures() const {return pictures_;} // Drawn so far, for the tests.
 private:
     HWND window_{},parent_{};

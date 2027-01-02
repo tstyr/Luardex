@@ -4,12 +4,12 @@
 // Where the built-in widgets go. Each has a corner of its own; those that share one stand above each other.
 namespace dx {
 // Also the order in which they stand in one corner, from the top.
-enum class BuiltInWidget : size_t { clock, weather, stats };
-inline constexpr size_t builtInWidgetCount=3;
+enum class BuiltInWidget : size_t { clock, weather, stats, media };
+inline constexpr size_t builtInWidgetCount=4;
 // The corners as the settings keep them: bit 0 is the right side, bit 1 the top.
 inline constexpr int widgetCornerRight=1,widgetCornerTop=2;
 // In the order in which the settings page lists them, as the sizes: a dark or a light card, one in the accent colour, or
-// only the text.
+// only the text (kept for compatibility with existing settings and theme packs).
 enum class WidgetLook : size_t { card, light, accent, clear };
 inline constexpr size_t widgetLookKinds=4;
 enum class WidgetSize : size_t { standard, compact, wide, large };
@@ -18,7 +18,7 @@ inline constexpr int builtInWidgetWidth=255,builtInWidgetGap=12;           // DI
 inline constexpr std::array<SIZE,widgetSizeCount> builtInWidgetSizes{{{0,0},{148,148},{312,148},{312,312}}}; // But the first.
 inline constexpr int builtInWidgetEdge=24;                                 // From the edges of the display.
 inline constexpr int builtInWidgetBelowBar=44,builtInWidgetAboveDock=49;   // On top of that, up and down.
-inline constexpr std::array<int,builtInWidgetCount> builtInWidgetHeights{148,87,49};
+inline constexpr std::array<int,builtInWidgetCount> builtInWidgetHeights{148,87,49,108};
 
 inline SIZE builtInWidgetSize(BuiltInWidget kind,WidgetSize size,UINT dpi) {
     const auto px=[&](int value){return MulDiv(value,static_cast<int>(dpi),96);};

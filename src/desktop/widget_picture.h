@@ -31,6 +31,13 @@ struct WidgetInks {
     std::array<COLORREF,static_cast<size_t>(WidgetInk::count)> ink{};
     COLORREF of(WidgetInk which) const { return ink[static_cast<size_t>(which)]; }
 };
+// Interactive transport buttons of the media widget, in DIP inside the widget, shared between painting and hit-testing.
+struct MediaWidgetButton {
+    int command{}; // 1: play/pause, 2: previous, 3: next (matches Services::transport).
+    RECT area{};
+    bool primary{};
+};
+std::vector<MediaWidgetButton> mediaWidgetButtons(WidgetSize size,bool active,bool cover=false);
 // Those of a card. The look without one is drawn with the inks of the dark one.
 WidgetInks widgetInks(const WidgetStyle& style,const WidgetContent& content);
 // The whole widget, finished in memory: premultiplied pixels with smooth edges, clear where the desktop shows.

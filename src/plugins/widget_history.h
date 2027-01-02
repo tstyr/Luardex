@@ -16,6 +16,9 @@ struct WidgetPlace {
     std::wstring stackId{}; // The stack it is in, and whether it is the one in front there.
     int stackOrder{};
     bool stackActive{true};
+    bool mediaLeftAlign{};
+    bool mediaShowAlbum{};
+    bool mediaCover{};
     bool operator==(const WidgetPlace&) const=default;
 };
 using WidgetPlaces=std::vector<WidgetPlace>; // Every widget, at one moment.
